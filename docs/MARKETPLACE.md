@@ -27,6 +27,8 @@ Hover over the status item for a quick summary. Click it to open the detail pane
 
 ### Status bar and tooltip
 
+The status bar shows your used percentage with **Calculating pace** in the default VS Code text color at the start of a cycle. The pace color appears on the first refresh after one full day in the selected UTC calendar (Every day or Mon–Fri).
+
 Choose **Percentage and pace** (default), **Compact**, **Segmented bar** or **Dots** in Customization. The GIF shows all four modes, alternating **Comfortable** (green) and **Over pace** (red) examples, with each indicator above its native tooltip.
 
 <p align="center">
