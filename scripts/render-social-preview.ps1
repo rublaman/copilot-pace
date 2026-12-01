@@ -8,7 +8,7 @@ $null = New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force
 Add-Type -AssemblyName System.Drawing
 $canvas = [System.Drawing.Bitmap]::new(1280, 640)
 $graphics = [System.Drawing.Graphics]::FromImage($canvas)
-$logo = [System.Drawing.Image]::FromFile((Join-Path $root 'images/transparent/copilot-pace-1024.png'))
+$logo = [System.Drawing.Image]::FromFile((Join-Path $root 'images/copilot-pace-1024.png'))
 try {
     $graphics.Clear([System.Drawing.Color]::White)
     $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
@@ -33,7 +33,10 @@ try {
     Draw-Text 'Copilot Pace' 76 Bold 88 170 '#21262D'
     Draw-Text 'GitHub Copilot credits' 32 Regular 93 284 '#57606A'
     Draw-Text 'and daily usage pace.' 32 Regular 93 327 '#57606A'
-    $graphics.DrawImage($logo, [System.Drawing.Rectangle]::new(852, 166, 320, 320))
+    # Keep the silhouette at the same size despite the listing icon's larger margins.
+    $graphics.SetClip([System.Drawing.Rectangle]::new(852, 166, 320, 320))
+    $graphics.DrawImage($logo, [System.Drawing.Rectangle]::new(813, 127, 398, 398))
+    $graphics.ResetClip()
 
     Draw-Block 96 411 178 8 '#238636'
     Draw-Block 290 411 156 8 '#9A6700'
