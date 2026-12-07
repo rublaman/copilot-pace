@@ -1,6 +1,11 @@
 # Changelog
 
-Versions 0.1.x were local development builds; 0.2.x, 1.1.0, 1.2.0, 1.3.0–1.3.1, 1.3.3–1.3.5, 1.3.7–1.3.9, 1.4.0, 1.4.2, 1.4.4, 1.4.6, 1.4.8, 1.4.10–1.4.11 and 1.4.13 are pilot versions. Versions 1.3.2 and 1.4.3 were later published as historical GitHub prereleases. Published artifacts and validation records are in [GitHub Releases](https://github.com/rublaman/copilot-pace/releases); the release workflow is in [RELEASING.md](docs/RELEASING.md).
+Versions 0.1.x were local development builds; 0.2.x, 1.1.0, 1.2.0, 1.3.0–1.3.1, 1.3.3–1.3.5, 1.3.7–1.3.9, 1.4.0, 1.4.2, 1.4.4, 1.4.6, 1.4.8, 1.4.10–1.4.11, 1.4.13 and 1.4.15 are pilot versions. Versions 1.3.2 and 1.4.3 were later published as historical GitHub prereleases. Published artifacts and validation records are in [GitHub Releases](https://github.com/rublaman/copilot-pace/releases); the release workflow is in [RELEASING.md](docs/RELEASING.md).
+
+## [1.4.15] - 2026-12-07
+
+- Update the development dependency `cross-spawn` to 7.1.1 for CVE-2026-137197 and pin GitHub Actions to verified commits.
+- Validate the extension on VS Code 1.120.0 and 1.149.0, including production VSIX installation on 1.149.0.
 
 ## [1.4.14] - 2026-12-01
 
