@@ -18,7 +18,7 @@ This guide defines the release workflow. Published versions, tested artifacts, c
 - The 1.4.3 stable candidate was later published as a historical GitHub prerelease. Its original VSIX retains `preview: false`; separate manual validation was not recorded.
 - Stable 1.4.1 promotes the chart tooltips and small-column pointer targets from pilot 1.4.0, together with the intervening history recovery and retention fixes. The maintainer confirmed successful real-account operation of the published 1.4.0 VSIX on 2026-10-30. This confirms the pilot's account behavior, not a new corporate-network acceptance or real-account test of the 1.4.1 package; validate the final stable artifact separately.
 - The maintainer confirmed real-account acceptance of the 1.3.x pilot, including daily billing and corporate policies, on 2026-10-22. This is maintainer-reported acceptance; synthetic tests do not establish it.
-- Marketplace: stable 1.3.6 is published on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=rubenblancomanzano.copilot-pace). The maintainer confirmed publication and successful operation on 2026-10-26. Marketplace and GitHub publication remain separate steps.
+- Marketplace: stable 1.4.12 is available on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=rubenblancomanzano.copilot-pace). The maintainer confirmed publication and successful operation of the earlier 1.3.6 release on 2026-10-26. Marketplace and GitHub publication remain separate steps.
 - The 1.3.2 candidate was later published as a historical GitHub prerelease. Separate manual validation of its original VSIX was not recorded.
 
 ## Documentation records
@@ -146,7 +146,7 @@ The root README supplies the packaged Marketplace overview. [MARKETPLACE.md](MAR
 
 Edit the publisher profile through its [management page](https://marketplace.visualstudio.com/manage/publishers/rubenblancomanzano). The extension's short description, repository and issue links are configured in `package.json`.
 
-Marketplace publication of stable 1.3.6 is complete. Automated publishing and the Marketplace prerelease channel are unconfigured. Before adding automation, use restricted publishing permissions and check the current [secure publishing guidance](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace).
+Automated publishing and the Marketplace prerelease channel are unconfigured. Before adding automation, use restricted publishing permissions and check the current [secure publishing guidance](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace).
 
 Publish the same VSIX from the reviewed GitHub Release, through the publisher portal or `vsce publish --azure-credential --packagePath <tested.vsix>` with configured credentials. Verify the listing and an install/update before recording success. Do not rebuild or use `--skip-duplicate` to hide an existing version.
 

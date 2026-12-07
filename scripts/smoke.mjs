@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { runVSCodeCommand } from '@vscode/test-electron';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const vscodeVersion = '1.149.0';
 async function execute(executable, args, env = {}) {
   await new Promise((resolve, reject) => {
     const child = spawn(executable, args, { cwd: root, stdio: 'inherit', windowsHide: true, env: { ...process.env, ...env } });
@@ -28,13 +29,13 @@ await writeFile(settingsPath, JSON.stringify({ 'copilotPace.dataSource': 'mock',
 const install = await runVSCodeCommand([
   '--user-data-dir', profile, '--extensions-dir', extensions,
   '--install-extension', path.join(root, 'dist', `${manifest.name}-${manifest.version}.vsix`),
-], { version: '1.141.0' });
+], { version: vscodeVersion });
 console.log(install.stdout);
 const installed = (await readdir(extensions)).find(name => name === `${manifest.publisher}.${manifest.name}-${manifest.version}`);
 if (!installed) throw new Error('The VSIX was not installed in the test profile.');
 const config = path.join(root, '.vscode-test', 'packaged.config.mjs');
 await writeFile(config, `import { defineConfig } from '@vscode/test-cli';\nexport default defineConfig(${JSON.stringify({
-  label: 'packaged', version: '1.141.0',
+  label: 'packaged', version: vscodeVersion,
   extensionDevelopmentPath: path.join(extensions, installed),
   files: [path.join(root, 'out', 'test', 'package', 'extension.test.js')],
   mocha: { ui: 'bdd', timeout: 15000 },

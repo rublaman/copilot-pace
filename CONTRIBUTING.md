@@ -59,7 +59,7 @@ npm audit
 ```
 
 - Code: `check` runs lint, strict types, unit/service tests and release-script regressions.
-- Activation, commands, UI or VS Code integration: also run `test:integration` on VS Code 1.120.0 and 1.141.0. To select one: `npm run test:integration -- --label 1.141.0`.
+- Activation, commands, UI or VS Code integration: also run `test:integration` on VS Code 1.120.0 and 1.149.0. Use `npm run test:integration -- --label 1.149.0` to select the newer host.
 - Manifest, build or packaging: also run `test:package`. It installs the production VSIX in a clean profile, checks demo exclusion and initializes the webview. It also inspects package contents and writes a checksum.
 - Documentation only: check links, Git tracking, consistency and `git diff --check`.
 
