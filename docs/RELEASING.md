@@ -91,6 +91,8 @@ Only the draft job has `contents: write`; it does not check out or execute candi
 
 Tag pushes run the workflow from the tagged commit. A pilot can therefore run from `develop` without promotion to `main`; manual Actions dispatch requires the workflow on the default branch. Push tags with the maintainer's identity: events created using `GITHUB_TOKEN` generally do not start another workflow. [GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows).
 
+The CI and release workflows pin actions to full commit SHAs. When updating a pin, verify the SHA against the release tag in the upstream action repository and update the version comment.
+
 ## Create and review a candidate
 
 1. Prepare version, preview flag, changelog and release notes in a PR. Run `npm ci`, `npm run check`, `npm run test:integration`, `npm run test:package` and `npm audit`. Review audit findings without automatic forced upgrades.
