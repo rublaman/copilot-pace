@@ -6,6 +6,7 @@ This guide defines the release workflow. Published versions, tested artifacts, c
 
 - Stable: releases from `main`, with `preview: false` and Latest. See [the latest stable release](https://github.com/rublaman/copilot-pace/releases/latest) for the published version.
 - Pilot: GitHub prereleases from `develop`, with `preview: true`, without Latest. See [GitHub Releases](https://github.com/rublaman/copilot-pace/releases) for published pilot versions.
+- Pilot 1.4.15 updates a development dependency and pins GitHub Actions. The maintainer confirmed the pilot works on 2026-12-16. The published VSIX passed isolated installation and smoke tests; separate real-account validation of the final stable artifact has not been reported. Commit `58331dd4794fc7595115a2189564f2a765a31f72`; VSIX SHA-256 `8d0aa9f89b6c80718c44ff657ec8b0af8b31a920807889bf4e5ba7ac56f5cdff`. See the [GitHub prerelease](https://github.com/rublaman/copilot-pace/releases/tag/v1.4.15) and [validation run](https://github.com/rublaman/copilot-pace/actions/runs/47893586745).
 - Stable 1.4.12 promotes hosted Enterprise quota routing from pilot 1.4.11 and the visual updates from pilot 1.4.10. The final VSIX passed CI and isolated VS Code 1.141.0 installation and upgrade checks on Windows. Commit `a05b3b5357a3a46ca81e4815614156a98fb0de7c`. VSIX SHA-256 `5acb884d13c393dce7cf7163bb17a45c7e7afbcda71677a97e53394a499166e7`. See the [GitHub release](https://github.com/rublaman/copilot-pace/releases/tag/v1.4.12) and [validation run](https://github.com/rublaman/copilot-pace/actions/runs/44764655095).
 - Pilot 1.4.11 restricts Enterprise quota routing to hosted instances. The maintainer confirmed successful operation on macOS with GitHub.com and GitHub Enterprise accounts on 2026-11-20. Commit `ef49d21d3ebc688fef97d0c4ee223d03b410ef6e`. VSIX SHA-256 `25b0a88575b0ce6cf6ed8f1ff65090b99d39e775029d66a2207257aeab00d058`. See the [GitHub prerelease](https://github.com/rublaman/copilot-pace/releases/tag/v1.4.11) and [validation run](https://github.com/rublaman/copilot-pace/actions/runs/44735234030).
 - Pilot 1.4.8 uses the higher-resolution extension icon. The maintainer confirmed it works with a real account in the target environment on 2026-11-15. Commit: `1bbf50236ae18cf9f1e98aebe0ec22ebe302569e`; VSIX SHA-256: `6448f787153fe0a7a7311cea3e2d70eb7232eef324b6168ba6cf93886bf92191`. See the [GitHub release](https://github.com/rublaman/copilot-pace/releases/tag/v1.4.8) and [validation run](https://github.com/rublaman/copilot-pace/actions/runs/43723103769).
@@ -18,7 +19,7 @@ This guide defines the release workflow. Published versions, tested artifacts, c
 - The 1.4.3 stable candidate was later published as a historical GitHub prerelease. Its original VSIX retains `preview: false`; separate manual validation was not recorded.
 - Stable 1.4.1 promotes the chart tooltips and small-column pointer targets from pilot 1.4.0, together with the intervening history recovery and retention fixes. The maintainer confirmed successful real-account operation of the published 1.4.0 VSIX on 2026-10-30. This confirms the pilot's account behavior, not a new corporate-network acceptance or real-account test of the 1.4.1 package; validate the final stable artifact separately.
 - The maintainer confirmed real-account acceptance of the 1.3.x pilot, including daily billing and corporate policies, on 2026-10-22. This is maintainer-reported acceptance; synthetic tests do not establish it.
-- Marketplace: stable 1.3.6 is published on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=rubenblancomanzano.copilot-pace). The maintainer confirmed publication and successful operation on 2026-10-26. Marketplace and GitHub publication remain separate steps.
+- Marketplace: stable 1.4.12 is available on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=rubenblancomanzano.copilot-pace). The maintainer confirmed publication and successful operation of the earlier 1.3.6 release on 2026-10-26. Marketplace and GitHub publication remain separate steps.
 - The 1.3.2 candidate was later published as a historical GitHub prerelease. Separate manual validation of its original VSIX was not recorded.
 
 ## Documentation records
@@ -91,6 +92,8 @@ Only the draft job has `contents: write`; it does not check out or execute candi
 
 Tag pushes run the workflow from the tagged commit. A pilot can therefore run from `develop` without promotion to `main`; manual Actions dispatch requires the workflow on the default branch. Push tags with the maintainer's identity: events created using `GITHUB_TOKEN` generally do not start another workflow. [GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows).
 
+The CI and release workflows pin actions to full commit SHAs. When updating a pin, verify the SHA against the release tag in the upstream action repository and update the version comment.
+
 ## Create and review a candidate
 
 1. Prepare version, preview flag, changelog and release notes in a PR. Run `npm ci`, `npm run check`, `npm run test:integration`, `npm run test:package` and `npm audit`. Review audit findings without automatic forced upgrades.
@@ -144,7 +147,7 @@ The root README supplies the packaged Marketplace overview. [MARKETPLACE.md](MAR
 
 Edit the publisher profile through its [management page](https://marketplace.visualstudio.com/manage/publishers/rubenblancomanzano). The extension's short description, repository and issue links are configured in `package.json`.
 
-Marketplace publication of stable 1.3.6 is complete. Automated publishing and the Marketplace prerelease channel are unconfigured. Before adding automation, use restricted publishing permissions and check the current [secure publishing guidance](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace).
+Automated publishing and the Marketplace prerelease channel are unconfigured. Before adding automation, use restricted publishing permissions and check the current [secure publishing guidance](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#secure-automated-publishing-to-visual-studio-marketplace).
 
 Publish the same VSIX from the reviewed GitHub Release, through the publisher portal or `vsce publish --azure-credential --packagePath <tested.vsix>` with configured credentials. Verify the listing and an install/update before recording success. Do not rebuild or use `--skip-duplicate` to hide an existing version.
 

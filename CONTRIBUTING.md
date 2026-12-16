@@ -59,7 +59,7 @@ npm audit
 ```
 
 - Code: `check` runs lint, strict types, unit/service tests and release-script regressions.
-- Activation, commands, UI or VS Code integration: also run `test:integration` on VS Code 1.120.0 and 1.141.0. To select one: `npm run test:integration -- --label 1.141.0`.
+- Activation, commands, UI or VS Code integration: also run `test:integration` on VS Code 1.120.0 and 1.149.0. Use `npm run test:integration -- --label 1.149.0` to select the newer host.
 - Manifest, build or packaging: also run `test:package`. It installs the production VSIX in a clean profile, checks demo exclusion and initializes the webview. It also inspects package contents and writes a checksum.
 - Documentation only: check links, Git tracking, consistency and `git diff --check`.
 
@@ -73,6 +73,6 @@ Use **Create a merge commit** for `develop` → `main` promotions and `main` →
 
 GitHub automatically deletes temporary source branches after their PRs merge. Keep `main` and `develop` protected against deletion. The setting applies to all target branches; after a hotfix merges into `main`, synchronize `main` into `develop` through a merge-commit PR. Resolve dependent work or protect a temporary branch before merging if it must remain available. See [branch cleanup](docs/RELEASING.md#branch-cleanup) for retention and local cleanup rules.
 
-CI checks Node 24.21.0 / 26.11.1 and both VS Code versions, audits dependencies, and uploads `copilot-pace-production-vsix` with its checksum and build record. Tag workflows reuse the tested artifact from the successful `main` or `develop` push for the exact candidate commit; they do not rerun the matrix.
+CI checks Node 24.23.0 / 26.14.0 and both VS Code versions, audits dependencies, and uploads `copilot-pace-production-vsix` with its checksum and build record. Tag workflows reuse the tested artifact from the successful `main` or `develop` push for the exact candidate commit; they do not rerun the matrix.
 
 PRs validate temporary branches without a duplicate branch-push run. Pushes to `develop` provide installable test artifacts without creating a release or changing the version. Tagged pilots and stable promotion follow [RELEASING.md](docs/RELEASING.md). CI results apply only to the commit and artifact tested.

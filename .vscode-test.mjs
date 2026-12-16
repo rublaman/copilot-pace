@@ -1,7 +1,7 @@
 import { defineConfig } from '@vscode/test-cli';
 import path from 'node:path';
 
-export default defineConfig(['1.120.0', '1.141.0'].map(version => ({
+export default defineConfig(['1.120.0', '1.149.0'].map(version => ({
   label: version,
   version,
   extensionDevelopmentPath: path.resolve('out/development'),
