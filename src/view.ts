@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer';
 import { calculateForecast, calculatePace, equivalentDays, type Clock, type DayMode } from './domain';
 import { statusText, type StatusMetric, type StatusStyle } from './status';
 import type { Observation } from './history';
@@ -190,7 +189,10 @@ export function createViewModel(state: ServiceState, clock: Clock, dayMode: DayM
     projection: chartStyle === 'line' && forecast?.kind === 'available' && pace?.kind === 'available' ? pace : undefined,
     demo, chartMetric, history, dailyUsage: state.dailyUsage ?? [], historyFailed,
   });
-  if (!fresh) historyView.today = '';
+  if (!fresh) {
+    historyView.today = '';
+    historyView.todayHover = '';
+  }
   if (privacy) {
     historyView.historyMaximum = '';
     comparison = '';
@@ -248,62 +250,66 @@ function markdownText(value: string): string {
   return value.replace(/[\\`*_{}[\]()<>#+!|$]/g, '\\$&').replace(/[\r\n]+/g, ' ');
 }
 export const hoverCommands = ['copilotPace.showDetails', 'copilotPace.refresh', 'copilotPace.connect'];
-// The native horizontal rule bleeds to the edges; an image keeps a thin line and an 8px inner gutter.
-const dividerSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="2" viewBox="0 0 500 2"><path d="M8 1H492" stroke="#808080" stroke-opacity=".5"/></svg>';
-const divider = `![](data:image/svg+xml;base64,${Buffer.from(dividerSvg).toString('base64')}|width=500,height=2)`;
+
 export function renderHover(model: ViewModel): string {
   const text = markdownText;
   const label = model.text;
-  const inset = (value: string) => `\u2002${value}\u2002`;
-  const row = (value: string) => `${inset(value)}  `;
-  // An invisible character keeps the first and last spacer lines when Markdown trims whitespace.
-  const verticalSpace = '\u200b  ';
+  const title = __DEV__ && model.demo ? '**Copilot Pace · DEMO**' : '**Copilot Pace**';
   // A text check shares the label's baseline; hover codicons use vertical-align: middle.
   const icon = { good: '✓', watch: '$(clock)', over: '$(warning)', neutral: text(model.icon) }[model.tone];
   const color = { good: 'green', watch: 'yellow', over: 'red', neutral: undefined }[model.tone];
-  const summary = `${icon} **${text(model.summary)}**`;
-  // Only this fixed span uses HTML; every dynamic label still passes through Markdown escaping.
-  const status = color ? `<span style="color:var(--vscode-charts-${color});">${summary}</span>` : summary;
-  const lines = [
-    verticalSpace,
-    row(`**Copilot Pace**${__DEV__ && model.demo ? '　·　**DEMO**' : ''}`),
-    '', divider, '',
-    row(`${status}${model.usageValue !== null ? ` · ${text(model.percentage)} ${label.usedSuffix}` : ''}`),
-    ...(model.message && (model.message !== model.forecastNote || model.projection === '—') ? ['', row(text(model.message))] : []),
-  ];
-  const metric = (name: string, value: string) => {
-    if (value && value !== '—') lines.push(row(`${name}: **${text(value)}**`));
-  };
-  if (model.privacy) lines.push(row(text(label.privacy)));
-  metric(label.usedHover, model.used);
-  metric(label.remainingHover, model.remaining);
-  if (model.today) lines.push(row(text(model.today)));
-  if (model.comparison) lines.push(row(text(model.comparison)));
-  if (model.allowance !== '—') {
-    const calendar = model.dayMode === 'weekdays' ? label.allowanceCalendarWeekdays : label.allowanceCalendarAll;
-    lines.push(row(`${label.allowanceHover}: **${text(model.allowance)}** · ${calendar}`));
+  function paceColor(markdown: string) {
+    return color ? `<span style="color:var(--vscode-charts-${color});">${markdown}</span>` : markdown;
   }
-  if (model.adjustment && model.adjustment !== model.depletion) lines.push(row(text(model.adjustment)));
-  metric(label.projectionLabel, model.projection);
-  if (model.balance) metric(label.projectedLeft, model.balance);
-  else if (model.depletion !== '—') {
-    metric(label.depletionHeading, model.depletion);
-    metric(label.excessHeading, model.excess);
+  const refreshing = model.phase === 'loading' && model.updatedAt !== undefined;
+  const header = [title];
+  if (model.phase !== 'disconnected' && !refreshing) header.push(paceColor(`${icon} **${text(model.summary)}**`));
+  if (model.usageValue !== null) header.push(`${text(model.percentage)} ${label.usedSuffix}`);
+
+  const sections: string[] = [];
+  function section(...rows: string[]) {
+    const content = rows.filter(Boolean).join('  \n');
+    if (content) sections.push(content);
   }
-  metric(label.renewalHeading, model.renewal);
-  if (model.updated !== '—') lines.push(row(`${label.updatedHover} ${text(model.updated)}`));
-  metric(label.accountHeading, model.accountLabel);
-  if (__DEV__ && model.demo) lines.push('', row(`$(beaker) ${label.simulatedData} · ${text(model.referenceDate)}`));
-  if (model.retry) lines.push('', row(text(model.delayReason + ' ' + model.retry)));
-  let accountAction = '';
-  if (__DEV__ && model.demo) accountAction = `　[${label.changeDemo}](command:copilotPace.demo)`;
-  else if (!model.retry) accountAction = `　[${text(model.connectLabel)}](command:copilotPace.connect)`;
-  const refresh = model.busy || model.retry || model.phase === 'disconnected'
-    ? '' : `　[$(refresh) ${label.refreshHover}](command:copilotPace.refresh)`;
-  lines.push('', divider, '',
-    row(`[$(graph) ${label.openDetails}](command:copilotPace.showDetails)${refresh}${accountAction}`),
-    verticalSpace);
-  return lines.join('\n');
+  function metric(name: string, value: string) {
+    return value && value !== '—' ? `${name}: **${text(value)}**` : '';
+  }
+
+  let message = model.message;
+  if (message === model.forecastNote && model.projection !== '—') message = '';
+  if (model.retry && !message) message = model.delayReason;
+  const used = model.used === '—' ? '' : `${label.usedHover}: ${paceColor(`**${text(model.used)}**`)}`;
+  section(
+    header.join(' · '),
+    model.privacy ? label.privacy : '',
+    refreshing ? `$(sync) ${label.lastReading}` : '',
+    text(message),
+    text(model.retry),
+    [metric(label.remainingHover, model.remaining), used].filter(Boolean).join(' · '),
+    text(model.todayHover),
+  );
+  const calendar = model.dayMode === 'weekdays' ? label.allowanceCalendarWeekdays : label.allowanceCalendarAll;
+  section(
+    model.allowance !== '—' ? `${metric(label.allowanceHover, model.allowance)} · ${calendar}` : '',
+    model.adjustment !== model.depletion ? text(model.adjustment) : '',
+    metric(label.projectionLabel, model.projection),
+    model.depletion !== label.notBeforeRenewal ? metric(label.depletionHeading, model.depletion) : '',
+  );
+  section(
+    metric(label.renewalHeading, model.renewal),
+    model.updated !== '—' ? `${label.updatedHover} ${text(model.updated)}` : '',
+    metric(label.accountHeading, model.accountLabel),
+    __DEV__ && model.demo ? `$(beaker) ${label.simulatedData} · ${text(model.referenceDate)}` : '',
+  );
+
+  const actions = [`[$(graph) ${label.openDetails}](command:copilotPace.showDetails)`];
+  if (!model.busy && !model.retry && model.phase !== 'disconnected') {
+    actions.push(`[$(refresh) ${label.refreshHover}](command:copilotPace.refresh)`);
+  }
+  if (__DEV__ && model.demo) actions.push(`[${label.changeDemo}](command:copilotPace.demo)`);
+  else if (!model.retry) actions.push(`[${text(model.connectLabel)}](command:copilotPace.connect)`);
+  sections.push(actions.join(' · '));
+  return sections.join('\n\n---\n\n');
 }
 
 export function usageSummary(model: ViewModel): string {

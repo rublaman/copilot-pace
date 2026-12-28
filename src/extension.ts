@@ -390,7 +390,7 @@ class CopilotPace implements vscode.Disposable {
     this.status.color = color ? new vscode.ThemeColor(color) : undefined;
     const tooltip = new vscode.MarkdownString(renderHover(model), true);
     tooltip.isTrusted = { enabledCommands: __DEV__ && this.developmentEnabled ? [...hoverCommands, 'copilotPace.demo'] : hoverCommands };
-    // Native Markdown sanitizes this HTML; renderHover only adds a fixed theme-colored status span.
+    // Only the pace and used credits use fixed theme-colored spans in the native hover.
     tooltip.supportHtml = true;
     this.status.tooltip = tooltip;
     this.status.accessibilityInformation = { label: `Copilot Pace: ${model.statusDescription}` };

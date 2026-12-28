@@ -336,7 +336,7 @@ describe('Forecast, history and appearance presentation', () => {
       const model = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, language);
       const elements = panelElements(model);
       assert.equal(elements.get('projectionHint')!.textContent, model.text.projectionHint);
-      assert.ok(renderHover(model).includes(`${model.text.usedHover}: **${model.used}**`));
+      assert.ok(renderHover(model).includes(`${model.text.usedHover}: <span style="color:var(--vscode-charts-red);">**${model.used}**</span>`));
     }
   });
   it('migrates removed area and unsupported chart settings to a line', () => {
@@ -570,6 +570,18 @@ describe('Presentation and demo scenarios', () => {
   it('keeps a compact hover while retaining the breakdown in the detail panel', () => {
     const model = createViewModel({ phase: 'ready', snapshot, updatedAt: demoClock.now().getTime() }, demoClock, 'weekdays', false, '', 0);
     const hover = renderHover(model);
+    assert.ok(hover.startsWith('**Copilot Pace** · '));
+    assert.doesNotMatch(hover, /data:image|[\u2002\u200b\u3000]/);
+    const groups = hover.split('\n\n---\n\n');
+    assert.equal(groups.length, 4);
+    assert.ok(groups[0]?.includes(model.text.remainingHover));
+    assert.ok(groups[1]?.includes(model.text.allowanceHover));
+    assert.ok(groups[1]?.includes(model.text.projectionLabel));
+    assert.ok(groups[2]?.includes(model.text.renewalHeading));
+    assert.ok(groups[2]?.includes(model.updated));
+    assert.ok(groups[3]?.includes('command:copilotPace.showDetails'));
+    assert.ok(!hover.includes(model.comparison));
+    assert.ok(!hover.includes(model.text.projectedLeft));
     assert.ok(hover.includes(`✓ **${model.summary}**</span> · 40% used`));
     assert.ok(!hover.includes('$(pass)'));
     assert.ok(hover.includes('Remaining: **6,000 credits**'));
@@ -592,8 +604,12 @@ describe('Presentation and demo scenarios', () => {
     const model = createViewModel({ phase: 'error', snapshot, updatedAt: demoClock.now().getTime(), failure }, demoClock, 'all', false, '', retryAt);
     const hover = renderHover(model);
     assert.ok(hover.includes('**Out of date**'));
+    assert.equal(hover.split('\n\n---\n\n').length, 3);
     assert.ok(hover.includes(failure.message));
     assert.ok(hover.includes(model.retry));
+    assert.ok(!hover.includes(model.delayReason));
+    assert.ok(hover.indexOf(model.retry) < hover.indexOf(model.text.remainingHover));
+    assert.ok(!hover.includes('command:copilotPace.refresh'));
     assert.ok(hover.includes(`Updated ${model.updated}`));
   });
   it('escapes untrusted Markdown and only inserts fixed action links', () => {
@@ -757,7 +773,11 @@ describe('Presentation and demo scenarios', () => {
         const snapshot = normalizeQuota(boundedFixture(10000, used, demoClock.now()), demoClock.now());
         const current = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, language);
         const hover = renderHover(current);
-        assert.ok(hover.includes(`<span style="color:var(--vscode-charts-${color});">`));
+        const span = `<span style="color:var(--vscode-charts-${color});">`;
+        assert.ok(hover.includes(`**${current.summary}**</span>`));
+        assert.ok(hover.includes(`${current.text.usedHover}: ${span}**${current.used}**</span>`));
+        const privateView = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, language, { privacy: true });
+        assert.ok(!renderHover(privateView).includes(current.text.usedHover));
         assert.equal(panelElements(previous, [current]).get('content')?.attributes.get('data-tone'), tone);
         const stale = createViewModel({ phase: 'error', snapshot, failure: new SafeError('network', 'Network unavailable') }, demoClock, 'all', false, '', 0, language);
         assert.ok(!renderHover(stale).includes('<span'));
@@ -768,12 +788,13 @@ describe('Presentation and demo scenarios', () => {
       assert.equal(panelElements(previous, [neutral]).get('content')?.attributes.get('data-tone'), 'neutral');
     }
   });
-  it('keeps HTML and command payloads escaped inside the colored status label', () => {
+  it('keeps HTML and command payloads escaped in the colored status and credit amount', () => {
     const model = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0);
     model.summary = '</span><img src=x onerror=alert(1)> [run](command:evil) $(warning)';
+    model.used = '</span>[run](command:evil)';
     const hover = renderHover(model);
-    assert.equal(hover.match(/<span /g)?.length, 1);
-    assert.equal(hover.match(/<\/span>/g)?.length, 1);
+    assert.equal(hover.match(/<span /g)?.length, 2);
+    assert.equal(hover.match(/<\/span>/g)?.length, 2);
     assert.ok(!/(?<!\\)<img/.test(hover));
     assert.ok(!hover.includes('[run](command:evil)'));
     assert.ok(hover.includes('\\<img'));
@@ -802,7 +823,7 @@ describe('Presentation and demo scenarios', () => {
     assert.ok(spanish.updated.endsWith(' UTC'));
     assert.equal(spanish.connectLabel, 'Cambiar cuenta de GitHub…');
     const hover = renderHover(spanish);
-    assert.ok(hover.includes('✓ **Con margen**'));
+    assert.ok(hover.includes('✓ **Con margen**</span>'));
     assert.ok(hover.includes('Disponible por día: **545,5 / día** · De lunes a viernes'));
     const everyDay = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, 'es-ES');
     assert.ok(renderHover(everyDay).includes('Disponible por día: **375 / día** · De lunes a domingo'));
@@ -935,7 +956,12 @@ describe('Panel guidance and navigation', () => {
     assert.equal(panel.get('connect')?.hidden, false);
     assert.equal(panel.get('welcomeLanguage')?.hidden, false);
     assert.match(panel.get('sessionNote')!.textContent, /VS Code/);
-    assert.ok(!renderHover(model).includes('—'));
+    const hover = renderHover(model);
+    assert.ok(!hover.includes('—'));
+    assert.ok(hover.includes(model.text.connectNote));
+    assert.equal(hover.split('\n\n---\n\n').length, 2);
+    assert.ok(!hover.includes('**Connect GitHub**'));
+    assert.ok(hover.includes('[Connect GitHub](command:copilotPace.connect)'));
   });
   it('clears chart details and routes only explicit metric, copy and privacy controls', () => {
     const snapshot = normalizeQuota(boundedFixture(3900, 45, demoClock.now()), demoClock.now());

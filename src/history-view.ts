@@ -10,6 +10,7 @@ export interface HistoryPoint {
 }
 export interface HistoryViewModel {
   today: string;
+  todayHover: string;
   chartRange: ChartRange;
   todayX?: number;
   historyForecast: Array<{ x: number; y: number }>;
@@ -87,10 +88,11 @@ export function createHistoryViewModel(snapshot: Snapshot | undefined, now: Date
   const baseRate = snapshot?.kind === 'bounded' && totalDays > 0 ? snapshot.total / totalDays : 0;
   const knownBudget = snapshot?.kind === 'bounded' && !!validCycle && totalDays > 0;
   let today = '';
+  let todayHover = '';
   if (validCycle && !demo) {
     const item = daily.find(entry => entry.day === day);
     const reported = dailyUsage.some(entry => entry.day === day);
-    const parts = [text.todayLabel];
+    const parts: string[] = [];
     if (!item) {
       parts.push(text.missingDay);
       if (dailyUsage.some(entry => entry.day >= cycle.start && entry.day < day)) parts.push(text.delayed);
@@ -100,12 +102,14 @@ export function createHistoryViewModel(snapshot: Snapshot | undefined, now: Date
       else if (item.partial) parts.push(text.historyPartial, text.delayed);
       else parts.push(text.reported);
     }
-    if (!equivalentDays(day, day + UTC_DAY, dayMode)) parts.push(text.noAllocation);
-    else if (knownBudget) {
+    const eligible = equivalentDays(day, day + UTC_DAY, dayMode) > 0;
+    if (!eligible) parts.push(text.noAllocation);
+    todayHover = [text.todayHoverLabel, ...parts].join(' · ');
+    if (eligible && knownBudget) {
       parts.push(text.dailyTarget + ': ' + amount(baseRate) + ' ' + text.credits);
       if (item && !item.partial) parts.push(text.dailyBalance + ': ' + amount(baseRate - item.used) + ' ' + text.credits);
     }
-    today = parts.join(' · ');
+    today = [text.todayLabel, ...parts].join(' · ');
   }
   const pointLabel = (at: number, used: number, pointTone: ChartTone, expected: number | undefined, partial = false) => {
     const status = { good: text.historyWithinLabel, over: text.historyOverLabel, neutral: '' }[pointTone];
@@ -228,7 +232,7 @@ export function createHistoryViewModel(snapshot: Snapshot | undefined, now: Date
     chartRange, historyForecast,
     todayX: validCycle ? x(day + UTC_DAY / 2) : undefined,
     weeklyComparison: validCycle && !demo ? compareWeeks(allDaily, start, day, dayMode, language) : '',
-    today, history: points, historyMaximum: `${amount(maximum)} ${text.credits}`,
+    today, todayHover, history: points, historyMaximum: `${amount(maximum)} ${text.credits}`,
     historyStart: validCycle ? formatter.shortDate.format(from) : '',
     historyEnd: validCycle ? formatter.shortDate.format(chartRange === 'cycle' ? until : day) : '',
     historyBudget: budget, historyBudgetTarget, historyBudgetTargetY, historyBudgetTargetHint,

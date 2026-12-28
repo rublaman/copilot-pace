@@ -73,6 +73,7 @@ describe('Everyday controls', () => {
     assert.equal(loading.tone, 'neutral');
     assert.ok(loading.statusText.includes(loading.text.readingUsage));
     assert.ok(usageSummary(loading).includes(loading.text.lastReading));
+    assert.ok(renderHover(loading).includes(loading.text.lastReading));
     assert.equal(loading.projection, '—');
     assert.doesNotMatch(renderHover(loading), /command:copilotPace\.refresh/);
     assert.match(renderHover(loading), /command:copilotPace\.connect/);
@@ -94,6 +95,26 @@ describe('Everyday controls', () => {
     assert.doesNotMatch(next.today, /credits/);
     const weekend = { ...state, dailyUsage: [{ day: day + UTC_DAY, used: 5, partial: false }] };
     assert.match(createViewModel(weekend, saturday, 'weekdays', false, '', 0).today, /5 credits · Reported · No allocation today/);
+  });
+
+  it('keeps the source beside daily usage and reserves the daily breakdown for details', () => {
+    const partial = { ...state, dailyUsage: [{ day, used: 80, partial: true }] };
+    const model = createViewModel(partial, clock, 'all', false, '', 0, 'es-ES');
+    const hover = renderHover(model);
+    assert.ok(hover.includes('Hoy · 80 créditos · Parcial · La facturación puede llevar retraso'));
+    assert.ok(model.today.startsWith('Hoy (UTC) · '));
+    assert.ok(!hover.includes(model.text.dailyTarget));
+    assert.ok(!hover.includes(model.text.dailyBalance));
+    assert.ok(model.today.includes('retraso · Referencia diaria: 125,8 créditos'));
+
+    const complete = { ...state, dailyUsage: [{ day, used: 80, partial: false }] };
+    const reading = createViewModel(complete, clock, 'all', false, '', 0);
+    assert.ok(renderHover(reading).includes('Today · 80 credits · Reported'));
+    assert.ok(reading.today.startsWith('Today (UTC) · '));
+    assert.doesNotMatch(renderHover(reading), /Daily reference|Daily balance/);
+    assert.ok(reading.today.includes('Daily reference: 125.8 credits · Daily balance: 45.8 credits'));
+    const stale = createViewModel({ ...complete, phase: 'error' }, clock, 'all', false, '', 0);
+    assert.doesNotMatch(renderHover(stale), /80 credits|Daily reference|Daily balance/);
   });
 
   it('copies a localized summary without identifiers and marks stale readings', () => {
