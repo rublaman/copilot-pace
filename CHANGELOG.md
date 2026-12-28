@@ -2,11 +2,12 @@
 
 Versions 0.1.x were local development builds; 0.2.x, 1.1.0, 1.2.0, 1.3.0–1.3.1, 1.3.3–1.3.5, 1.3.7–1.3.9, 1.4.0, 1.4.2, 1.4.4, 1.4.6, 1.4.8, 1.4.10–1.4.11, 1.4.13 and 1.4.15 are pilot versions. Versions 1.3.2 and 1.4.3 were later published as historical GitHub prereleases. Published artifacts and validation records are in [GitHub Releases](https://github.com/rublaman/copilot-pace/releases); the release workflow is in [RELEASING.md](docs/RELEASING.md).
 
-## Unreleased
+## Unreleased (1.4.17 preview)
 
 - Show refresh delays, renewal time and daily guidance in the detail panel. Move account controls to the header and add status bar previews.
 - Choose the status bar metric, hide account details and amounts, copy a usage summary or enable optional usage alerts.
 - Inspect history with the keyboard, filter by 7 or 14 days, follow the projection to renewal and compare two completed weeks when daily coverage allows.
+- Update the packaging dependency `parse5` to 8.1.1.
 
 ## [1.4.16] - 2026-12-16
 
