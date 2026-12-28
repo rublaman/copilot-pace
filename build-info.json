@@ -1,0 +1,13 @@
+{
+  "dirty": false,
+  "version": "1.4.17",
+  "file": "copilot-pace-1.4.17.vsix",
+  "sha256": "4224e6c2c1d479546a24474cb1f9d9cf164999bfd079d1de377a4d683dc1e399",
+  "npm": "11.20.0",
+  "sha": "d21ee24db755a4961b157f9470b1aa06e0f52b94",
+  "preview": true,
+  "name": "copilot-pace",
+  "node": "v26.13.1",
+  "publisher": "rubenblancomanzano",
+  "runUrl": null
+}
