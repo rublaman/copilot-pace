@@ -10,8 +10,11 @@ import { BillingUsage } from './billing';
 import { getStrings, resolveLanguage, type Language } from './i18n';
 import { defaultConnection, resolveConnection, type AuthProvider } from './connection';
 import { HistoryStore, historyIdentity, observation, retainObservations, type Observation } from './history';
-import { resolveStatusStyle, type StatusStyle } from './status';
-import { resolveChartMetric, resolveChartStyle, type ChartMetric, type ChartStyle } from './chart';
+import { usageSummary } from './view';
+import { claimAlerts, usageAlerts } from './alerts';
+import { UTC_DAY } from './daily';
+import { resolveStatusMetric, type StatusMetric, resolveStatusStyle, type StatusStyle } from './status';
+import { resolveChartMetric, resolveChartStyle, type ChartMetric, type ChartRange, type ChartStyle } from './chart';
 
 export interface TestApi {
   getState(): ServiceState;
@@ -37,8 +40,12 @@ class CopilotPace implements vscode.Disposable {
   private readonly developmentEnabled: boolean;
   private dayMode: DayMode = 'all';
   private language: Language = 'en';
+  private storage?: string;
+  private privacy = false;
+  private statusMetric: StatusMetric = 'used';
   private statusStyle: StatusStyle = 'text';
   private chartStyle: ChartStyle = 'line';
+  private chartRange: ChartRange = 'cycle';
   private chartMetric: ChartMetric = 'cumulative';
   private readonly historyStore?: HistoryStore;
   private history: Observation[] = [];
@@ -57,20 +64,25 @@ class CopilotPace implements vscode.Disposable {
   private panel?: vscode.WebviewPanel;
   private panelReady = false;
   private timer?: ReturnType<typeof setTimeout>;
+  private rolloverTimer?: ReturnType<typeof setTimeout>;
   private historyTimer?: ReturnType<typeof setTimeout>;
   private disposed = false;
   constructor(context: vscode.ExtensionContext) {
     this.imageDirectory = vscode.Uri.joinPath(context.extensionUri, 'images');
+    this.storage = context.globalStorageUri?.fsPath;
     if (context.globalStorageUri) this.historyStore = new HistoryStore(context.globalStorageUri.fsPath);
     this.developmentEnabled = __DEV__ && (context.extensionMode === vscode.ExtensionMode.Development || context.extensionMode === vscode.ExtensionMode.Test);
     this.status.name = 'Copilot Pace';
     this.status.command = 'copilotPace.showDetails';
     this.subscriptions.push(this.status,
       vscode.commands.registerCommand('copilotPace.showDetails', () => this.showDetails()),
-      vscode.commands.registerCommand('copilotPace.refresh', () => this.refresh()),
+      vscode.commands.registerCommand('copilotPace.refresh', () => this.manualRefresh()),
+      vscode.commands.registerCommand('copilotPace.togglePrivacyMode', () => this.updateConfig('privacyMode', !this.privacy)),
       vscode.commands.registerCommand('copilotPace.connect', () => this.connect()),
       vscode.workspace.onDidChangeConfiguration(event => {
-        if (!this.disposed && ['copilotPace', 'github.copilot.advanced', 'github-enterprise'].some(key => event.affectsConfiguration(key))) this.configure();
+        if (!this.disposed && ['copilotPace', 'github.copilot.advanced', 'github-enterprise'].some(key => event.affectsConfiguration(key))) {
+          this.configure(event.affectsConfiguration('copilotPace.pollIntervalMinutes'));
+        }
       }),
       vscode.workspace.onDidGrantWorkspaceTrust(() => { if (!this.disposed) this.configure(); }),
       vscode.authentication.onDidChangeSessions(event => {
@@ -89,10 +101,12 @@ class CopilotPace implements vscode.Disposable {
     this.status.show();
     void this.maintainHistory();
   }
-  private configure() {
+  private configure(reschedule = false) {
     const config = vscode.workspace.getConfiguration('copilotPace');
     this.dayMode = config.get<string>('dayMode') === 'weekdays' ? 'weekdays' : 'all';
     this.language = resolveLanguage(config.get('language'));
+    this.privacy = config.get('privacyMode') === true;
+    this.statusMetric = resolveStatusMetric(config.get('statusMetric'));
     this.statusStyle = resolveStatusStyle(config.get('statusStyle'));
     this.chartStyle = resolveChartStyle(config.get('chartStyle'));
     this.chartMetric = resolveChartMetric(config.get('chartMetric'));
@@ -137,22 +151,37 @@ class CopilotPace implements vscode.Disposable {
         dataClock: this.clock,
         dailyUsage: source ? undefined : new BillingUsage(transport, this.clock),
       }, state => {
+        if (this.service.nextAllowedAt > this.clock.now().getTime()) this.schedule();
         this.observe(state);
         this.render();
       });
       void this.refresh();
     } else {
       this.render();
-      this.schedule();
+      if (reschedule) this.schedule();
     }
+  }
+  private blocked(): boolean {
+    if (this.service.nextAllowedAt <= this.clock.now().getTime()) return false;
+    const model = this.model;
+    void vscode.window.showInformationMessage(model.delayReason + ' ' + model.retry + ' · ' + model.countdown);
+    return true;
+  }
+  private async manualRefresh() {
+    if (!this.disposed && !this.connecting && !this.blocked()) await this.refresh();
   }
   private connect(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     if (this.connecting) return this.connecting;
+    if (this.blocked()) return Promise.resolve();
     const operation = this.chooseAndConnect().finally(() => {
-      if (this.connecting === operation) this.connecting = undefined;
+      if (this.connecting === operation) {
+        this.connecting = undefined;
+        this.render();
+      }
     });
     this.connecting = operation;
+    this.render();
     return operation;
   }
   private async chooseAndConnect() {
@@ -177,7 +206,7 @@ class CopilotPace implements vscode.Disposable {
     }
     if (!this.disposed) await this.refresh(true);
   }
-  private async updateConfig(key: string, value: string) {
+  private async updateConfig(key: string, value: string | boolean) {
     await vscode.workspace.getConfiguration('copilotPace').update(key, value, vscode.ConfigurationTarget.Global);
     // Apply before the command resolves; the later configuration event is idempotent.
     if (!this.disposed) this.configure();
@@ -245,6 +274,7 @@ class CopilotPace implements vscode.Disposable {
     }
     if (!key || state.phase !== 'ready' || !state.snapshot || state.snapshot === this.lastObservation) return;
     this.lastObservation = state.snapshot;
+    void this.notify(state, key);
     const item = observation(state.snapshot);
     if (!item) return;
     this.history = retainObservations([...this.history, item], this.clock.now().getTime());
@@ -264,6 +294,36 @@ class CopilotPace implements vscode.Disposable {
       });
     }
   }
+  private eligibleAlerts(state: ServiceState) {
+    const config = vscode.workspace.getConfiguration('copilotPace');
+    return usageAlerts(state, this.clock.now(), this.dayMode, this.demo, {
+      enabled: config.get('notifications.enabled') === true,
+      thresholds: config.get('notifications.thresholds'),
+      overPace: config.get('notifications.overPace') === true,
+    });
+  }
+  private async notify(state: ServiceState, key: string) {
+    const cycle = state.snapshot?.cycle;
+    if (!this.storage || !cycle) return;
+    const alerts = this.eligibleAlerts(state);
+    if (!alerts.length) return;
+    try {
+      const claimed = await claimAlerts(this.storage, key, cycle.start, alerts);
+      if (!claimed.length || this.disposed || this.historyKey !== key || this.service.current.snapshot !== state.snapshot) return;
+      const eligible = this.eligibleAlerts(this.service.current);
+      const pending = claimed.filter(alert => eligible.includes(alert));
+      if (!pending.length) return;
+      const text = getStrings(this.language);
+      const percentages = pending.filter(value => typeof value === 'number').map(value => value + '%');
+      const lines = ['Copilot Pace'];
+      if (percentages.length) lines.push(text.reached + ' ' + percentages.join(', '));
+      if (pending.includes('overPace')) lines.push(text.overAlert);
+      const choice = await vscode.window.showInformationMessage(lines.join(' · '), text.openDetails, text.dismiss);
+      if (!this.disposed && choice === text.openDetails) this.showDetails();
+    } catch {
+      // Skip the notification if storage cannot guarantee deduplication.
+    }
+  }
   private async updateHistoryFile(key: string) {
     try {
       const file = await this.historyStore?.latestFile(key);
@@ -279,12 +339,12 @@ class CopilotPace implements vscode.Disposable {
     }
   }
   private async showHistoryFile(action: 'open' | 'reveal') {
-    if (this.demo || !this.historyKey || !this.historyStore) return;
+    if (this.privacy || this.demo || !this.historyKey || !this.historyStore) return;
     const key = this.historyKey;
     try {
       // The panel chooses an action, never a file path or another account's identity.
       const file = await this.historyStore.latestFile(key);
-      if (this.disposed || this.historyKey !== key) return;
+      if (this.disposed || this.privacy || this.historyKey !== key) return;
       if (!file) {
         this.historyFile = undefined;
         this.render();
@@ -297,7 +357,7 @@ class CopilotPace implements vscode.Disposable {
         return;
       }
       const document = await vscode.workspace.openTextDocument(uri);
-      if (!this.disposed && this.historyKey === key) await vscode.window.showTextDocument(document, { preview: true });
+      if (!this.disposed && !this.privacy && this.historyKey === key) await vscode.window.showTextDocument(document, { preview: true });
     } catch {
       if (!this.disposed && this.historyKey === key) {
         const text = getStrings(this.language);
@@ -308,7 +368,9 @@ class CopilotPace implements vscode.Disposable {
   get model(): ViewModel {
     return createViewModel(this.service.current, this.clock, this.dayMode, this.demo, this.scenario,
       this.service.nextAllowedAt, this.language, {
-        statusStyle: this.statusStyle, chartStyle: this.chartStyle, chartMetric: this.chartMetric,
+        provider: this.connection.provider, connecting: !!this.connecting,
+        privacy: this.privacy, statusMetric: this.statusMetric,
+        statusStyle: this.statusStyle, chartStyle: this.chartStyle, chartMetric: this.chartMetric, chartRange: this.chartRange,
         history: this.history, historyFailed: this.historyFailed,
         historyFileAvailable: !this.demo && !!this.historyFile,
       });
@@ -317,6 +379,12 @@ class CopilotPace implements vscode.Disposable {
     if (this.disposed) return;
     const model = this.model;
     this.renderedModel = model;
+    // A long retry window can outlast the quota cycle. Expire the guidance locally.
+    if (this.rolloverTimer) clearTimeout(this.rolloverTimer);
+    if (model.renewalAt) {
+      this.rolloverTimer = setTimeout(() => this.render(), Math.min(model.renewalAt - model.now, UTC_DAY - model.now % UTC_DAY));
+      this.rolloverTimer.unref();
+    }
     this.status.text = model.statusText;
     const color = { good: 'charts.green', watch: 'charts.yellow', over: 'charts.red', neutral: undefined }[model.tone];
     this.status.color = color ? new vscode.ThemeColor(color) : undefined;
@@ -343,12 +411,17 @@ class CopilotPace implements vscode.Disposable {
     this.panel = panel;
     this.panelReady = false;
     const webviewIcon = panel.webview.asWebviewUri(iconPath).toString();
-    panel.webview.html = renderHtml(this.model, randomBytes(18).toString('hex'), webviewIcon, panel.webview.cspSource);
+    // VS Code retains the initial HTML. Keep account data out of it even if privacy changes later.
+    // The ready handshake supplies the current model, including any intervening account switch.
+    const initial = createViewModel({ phase: 'loading' }, this.clock, this.dayMode, this.demo, '',
+      this.service.nextAllowedAt, this.language, { privacy: this.privacy });
     const receiver = panel.webview.onDidReceiveMessage((message: unknown) => { void this.receiveMessage(message); });
+    panel.webview.html = renderHtml(initial, randomBytes(18).toString('hex'), webviewIcon, panel.webview.cspSource);
     panel.onDidDispose(() => {
       receiver.dispose();
       if (this.panel === panel) {
         this.panel = undefined;
+        this.chartRange = 'cycle';
         this.panelReady = false;
       }
     });
@@ -360,9 +433,22 @@ class CopilotPace implements vscode.Disposable {
       this.panelReady = true;
       this.render();
     } else if (data.action === 'refresh') {
-      await this.refresh();
+      await this.manualRefresh();
     } else if (data.action === 'connect') {
       await this.connect();
+    } else if (data.action === 'togglePrivacy' && data.value === undefined) {
+      await this.updateConfig('privacyMode', !this.privacy);
+    } else if (data.action === 'copySummary' && data.value === undefined) {
+      const model = this.model;
+      if (model.usageValue === null && model.used === '—') return;
+      try {
+        await vscode.env.clipboard.writeText(usageSummary(model));
+        void vscode.window.showInformationMessage(model.text.copied);
+      } catch {
+        void vscode.window.showErrorMessage(model.text.copyFailed);
+      }
+    } else if (data.action === 'statusMetric' && typeof data.value === 'string' && resolveStatusMetric(data.value) === data.value) {
+      await this.updateConfig('statusMetric', data.value);
     } else if (data.action === 'openHistory') {
       await this.showHistoryFile('open');
     } else if (data.action === 'revealHistory') {
@@ -375,6 +461,9 @@ class CopilotPace implements vscode.Disposable {
       await this.updateConfig('statusStyle', data.value);
     } else if (data.action === 'chartStyle' && typeof data.value === 'string' && resolveChartStyle(data.value) === data.value) {
       await this.updateConfig('chartStyle', data.value);
+    } else if (data.action === 'chartRange' && (data.value === 'cycle' || data.value === '7' || data.value === '14')) {
+      this.chartRange = data.value;
+      this.render();
     } else if (data.action === 'chartMetric' && typeof data.value === 'string' && resolveChartMetric(data.value) === data.value) {
       await this.updateConfig('chartMetric', data.value);
     }
@@ -393,6 +482,7 @@ class CopilotPace implements vscode.Disposable {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     if (this.historyTimer) clearTimeout(this.historyTimer);
+    if (this.rolloverTimer) clearTimeout(this.rolloverTimer);
     this.service.dispose();
     this.panel?.dispose();
     for (const subscription of this.subscriptions) subscription.dispose();

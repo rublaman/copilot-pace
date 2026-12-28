@@ -22,6 +22,7 @@ function harness(initial: Record<string, unknown> = {}, options: {
   trusted?: boolean;
   authenticate?: (provider: string, options: vscode.AuthenticationGetSessionOptions) => Promise<vscode.AuthenticationSession | undefined>;
   pendingNetwork?: boolean;
+  writeClipboard?: (value: string) => Promise<void>;
   pluralSupported?: boolean;
   storageDirectory?: string;
   apiResponse?: (url: string) => { status: number; body: unknown };
@@ -49,7 +50,9 @@ function harness(initial: Record<string, unknown> = {}, options: {
   const fireConfiguration = (key: string) => configurationListeners.forEach(listener => listener({
     affectsConfiguration: section => key === section || key.startsWith(`${section}.`),
   }));
+  const notices: string[] = [];
   const host = {
+    env: { clipboard: { writeText: options.writeClipboard } },
     version: '1.141.0',
     Uri: { joinPath: (base: URL, ...parts: string[]) => new URL(parts.join('/'), base), file: (fsPath: string) => ({ fsPath }) },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 }, StatusBarAlignment: { Right: 2 },
@@ -67,8 +70,8 @@ function harness(initial: Record<string, unknown> = {}, options: {
     window: {
       createStatusBarItem: () => ({ text: '', show() { }, dispose() { } }),
       showTextDocument: async (document: { fsPath: string }) => { shownFiles.push(document.fsPath); },
-      showInformationMessage: async () => {},
-      showErrorMessage: async () => {},
+      showInformationMessage: async (message: string) => { notices.push(message); },
+      showErrorMessage: async (message: string) => { notices.push(message); },
       showQuickPick: async (items: Array<{ provider: string }>) => {
         pickedChoices.push(Array.from(items, item => item.provider));
         return items.find(item => item.provider === choice);
@@ -194,7 +197,7 @@ function harness(initial: Record<string, unknown> = {}, options: {
   });
   const api = module.exports.activate(context as unknown as vscode.ExtensionContext) as TestApi;
   return {
-    api, authCalls, requests, allRequests, settings, pickedChoices, openedFiles, shownFiles, revealedFiles, timers,
+    api, notices, authCalls, requests, allRequests, settings, pickedChoices, openedFiles, shownFiles, revealedFiles, timers,
     fireTimer: (delay: number) => {
       const selected = [...timers].find(([, task]) => task.delay === delay);
       assert.ok(selected, `No timer scheduled for ${delay}ms`);
@@ -216,6 +219,69 @@ function harness(initial: Record<string, unknown> = {}, options: {
 }
 
 describe('Connection integration with native VS Code services', () => {
+  it('keeps the scheduled quota refresh across cosmetic changes', async () => {
+    const host = harness({}, { now: () => Date.UTC(2026, 9, 15) });
+    try {
+      await settle();
+      const scheduled = [...host.timers].find(([, task]) => task.delay === 15 * 60000);
+      assert.ok(scheduled);
+      host.set('copilotPace.language', 'es-ES');
+      host.set('copilotPace.privacyMode', true);
+      assert.ok(host.timers.has(scheduled[0]));
+      host.set('copilotPace.pollIntervalMinutes', 10);
+      assert.equal(host.timers.has(scheduled[0]), false);
+      assert.ok([...host.timers.values()].some(task => task.delay === 10 * 60000));
+    } finally {
+      host.dispose();
+    }
+  });
+  it('sends one percentage-only notice for multiple thresholds in privacy mode', async () => {
+    const storageDirectory = await mkdtemp(join(tmpdir(), 'pace-notices-'));
+    const host = harness({
+      'copilotPace.notifications.enabled': true,
+      'copilotPace.notifications.thresholds': [25, 20, 20],
+      'copilotPace.privacyMode': true,
+    }, { storageDirectory, now: () => Date.UTC(2026, 9, 15) });
+    try {
+      const deadline = Date.now() + 1500;
+      while (!host.notices.length && Date.now() < deadline) await settle();
+      assert.deepEqual(host.notices, ['Copilot Pace · Usage reached 20%, 25%']);
+    } finally {
+      host.dispose();
+      await rm(storageDirectory, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+  it('redacts an in-flight refresh and copies only a validated current summary', async () => {
+    const clipboard: string[] = [];
+    const host = harness({}, {
+      pendingNetwork: true,
+      writeClipboard: async value => {
+        if (clipboard.length === 2) throw new Error('denied');
+        clipboard.push(value);
+      },
+    });
+    try {
+      await settle();
+      await host.api.receiveMessage({ action: 'togglePrivacy' });
+      host.completeRequest(0);
+      await settle();
+      assert.equal(host.api.getRenderedModel().accountLabel, '');
+      assert.equal(host.api.getRenderedModel().used, '—');
+      await host.api.receiveMessage({ action: 'copySummary', value: 'untrusted' });
+      assert.equal(clipboard.length, 0);
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.match(clipboard[0]!, /25%/);
+      assert.doesNotMatch(clipboard[0]!, /github|credits/i);
+      await host.api.receiveMessage({ action: 'togglePrivacy' });
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.match(clipboard[1]!, /75 credits/);
+      assert.doesNotMatch(clipboard[1]!, /github/i);
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.match(host.notices.at(-1)!, /Could not write/);
+    } finally {
+      host.dispose();
+    }
+  });
   it('keeps the rendered model paired with its hover across a clock rounding boundary', async () => {
     const cycleEnd = Date.parse('2026-11-01T00:00Z');
     const boundary = cycleEnd - 75 / 58.75 * 86_400_000;

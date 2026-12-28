@@ -304,6 +304,28 @@ describe('Quota service', () => {
     await service.refresh();
     assert.equal(calls, 2);
   });
+  it('blocks again when the first permitted retry returns a second rate limit', async () => {
+    let calls = 0;
+    const { service, advance } = setup({
+      request: async () => {
+        calls++;
+        if (calls > 2) return ok();
+        return { status: 429, headers: { 'retry-after': String(calls * 60) }, body: undefined };
+      },
+    });
+    await service.refresh();
+    const first = service.nextAllowedAt;
+    advance(60000);
+    await service.refresh();
+    assert.equal(service.nextAllowedAt, first + 120000);
+    advance(119999);
+    await service.refresh(true);
+    assert.equal(calls, 2);
+    advance(1);
+    await service.refresh();
+    assert.equal(service.current.phase, 'ready');
+    assert.equal(calls, 3);
+  });
   it('respects X-RateLimit-Reset and date-based Retry-After', async () => {
     for (const headers of [{ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Date.parse('2026-10-16T00:02Z') / 1000) }, { 'retry-after': 'Fri, 16 Oct 2026 00:02:00 GMT' }]) {
       const { service } = setup({ request: async () => ({ status: 403, headers, body: undefined }) });
@@ -332,6 +354,31 @@ describe('Quota service', () => {
     if (snapshot?.kind !== 'bounded') return assert.fail();
     assert.equal(snapshot.used, 2000);
     assert.equal(service.nextAllowedAt, 0);
+  });
+  it('keeps reported daily totals through a transient failure and clears them after authorization loss', async () => {
+    let now = demoClock.now().getTime();
+    let status = 200;
+    const dailyUsage = [{ day: Date.UTC(2026, 9, 12), used: 50, partial: false }];
+    const service = new QuotaService({
+      sessions: new MockSessions('3900-on-track'), dataClock: demoClock, wallClock: { now: () => new Date(now) },
+      dailyUsage: { nextAllowedAt: 0, reset() {}, read: async () => dailyUsage },
+      transport: { request: async () => ({ ...ok(), status }) },
+    }, () => {});
+    try {
+      await service.refresh();
+      assert.deepEqual(service.current.dailyUsage, dailyUsage);
+      status = 503;
+      await service.refresh();
+      assert.equal(service.current.phase, 'error');
+      assert.deepEqual(service.current.dailyUsage, dailyUsage);
+      now = service.nextAllowedAt;
+      status = 401;
+      await service.refresh();
+      assert.equal(service.current.dailyUsage, undefined);
+      assert.equal(service.current.snapshot, undefined);
+    } finally {
+      service.dispose();
+    }
   });
   it('clears previous data when session identity changes', async () => {
     let id = 'first';

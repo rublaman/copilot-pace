@@ -143,6 +143,7 @@ export class QuotaService {
         account: this.state.account,
         snapshot: discard ? undefined : this.state.snapshot,
         updatedAt: discard ? undefined : this.state.updatedAt,
+        dailyUsage: discard ? undefined : this.state.dailyUsage,
       });
     }
   }

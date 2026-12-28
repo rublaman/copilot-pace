@@ -16,7 +16,7 @@ function report(kind: string, name: string, day?: number, used = 50) {
     usageItems: [{ product: 'Copilot', unitType: 'credits', grossQuantity: used, netQuantity: 0, discountQuantity: used }],
   };
 }
-function setup(options: { scope?: 'user' | 'organization' | 'enterprise'; deny?: number; limit?: boolean; failDay?: number } = {}) {
+function setup(options: { scope?: 'user' | 'organization' | 'enterprise'; deny?: number; limit?: boolean; emptyDay?: number; failDay?: number } = {}) {
   const requests: Array<{ path: string; token: string; query?: string }> = [];
   let time = now;
   const scope = options.scope ?? 'user';
@@ -34,6 +34,7 @@ function setup(options: { scope?: 'user' | 'organization' | 'enterprise'; deny?:
       const url = new URL(path, 'https://api.github.com');
       const day = Number(url.searchParams.get('day')) || undefined;
       if (options.failDay !== undefined && day === options.failDay) return ok({ invalid: true });
+      if (day && day === options.emptyDay) return ok({ ...report('user', 'octocat', day), usageItems: [] });
       const prefix = { user: '/users/octocat/', organization: '/organizations/team/', enterprise: '/enterprises/company/' }[scope];
       return path.startsWith(prefix) ? ok(report(scope, { user: 'octocat', organization: 'team', enterprise: 'company' }[scope], day))
         : { status: 403, headers: {}, body: undefined };
@@ -44,6 +45,11 @@ function setup(options: { scope?: 'user' | 'organization' | 'enterprise'; deny?:
 }
 
 describe('Optional daily billing usage', () => {
+  it('does not replace local intervals with a zero for an empty billing response', async () => {
+    const { billing } = setup({ emptyDay: 3 });
+    const days = await billing.read(session, snapshot, { copilot_plan: 'individual_pro' }, new AbortController().signal);
+    assert.deepEqual(days.map(item => item.day), [start, start + UTC_DAY]);
+  });
   for (const scope of ['user', 'organization', 'enterprise'] as const) {
     it(`retrieves ${scope} daily credits for the authenticated user with no new authentication`, async () => {
       const { billing, requests } = setup({ scope });

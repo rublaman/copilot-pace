@@ -37,7 +37,9 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
   main {
     max-width: 660px;
     margin: auto;
-    padding: 28px 24px 24px;
+    padding: 18px 24px 24px;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
   }
 
   h1,h2,p {
@@ -62,7 +64,7 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    margin-bottom: 24px;
+    margin-bottom: 12px;
   }
 
   .eyebrow,.muted {
@@ -87,7 +89,7 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
   .hero {
     border: 1px solid var(--line);
     border-radius: 8px;
-    padding: 22px;
+    padding: 16px 18px;
     background: var(--surface);
   }
 
@@ -136,8 +138,8 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    margin-top: 20px;
-    padding-top: 16px;
+    margin-top: 12px;
+    padding-top: 10px;
     border-top: 1px solid var(--line);
   }
 
@@ -146,14 +148,14 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
   }
 
   section {
-    margin-top: 24px;
+    margin-top: 18px;
   }
 
   .section-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 16px;
+    margin-bottom: 10px;
   }
 
   .section-head span {
@@ -163,7 +165,7 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
 
   .progress-row {
     display: grid;
-    grid-template-columns: 86px 1fr 52px;
+    grid-template-columns: 134px minmax(0,1fr) auto;
     align-items: center;
     gap: 12px;
     margin: 12px 0;
@@ -205,6 +207,10 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
+  }
+
+  .metrics:has(> [hidden]) > :not([hidden]) {
+    grid-column: 1 / -1;
   }
 
   .metric {
@@ -302,6 +308,7 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
   }
 
   .customization {
+    margin-top: 20px;
     border-top: 1px solid var(--line);
     padding-top: 18px;
   }
@@ -360,7 +367,12 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     margin-bottom: 12px;
   }
 
-  #chartMetrics {
+  .chart-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-bottom: 12px;
   }
 
@@ -406,6 +418,46 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     stroke-width: 1.2;
   }
 
+  #historyToday,#historyForecast {
+    fill: none;
+    pointer-events: none;
+    vector-effect: non-scaling-stroke;
+  }
+
+  #historyToday {
+    stroke: var(--vscode-foreground);
+    stroke-opacity: .55;
+  }
+
+  #historyForecast {
+    stroke: var(--chart-accent);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-dasharray: 1 5;
+  }
+
+  .chart-legend .forecast-key::before {
+    border-top: 3px dotted var(--chart-accent);
+  }
+
+  .chart-legend .today-key::before {
+    width: 0;
+    height: 12px;
+    border-left: 1px solid currentColor;
+    border-top: 0;
+  }
+
+  #weeklyComparison {
+    white-space: pre-line;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #weekLabel {
+    margin: 16px 0 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
   .chart-line {
     fill: none;
     stroke: var(--chart-accent);
@@ -418,6 +470,16 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     fill: var(--chart-accent);
     stroke: var(--surface);
     stroke-width: 2;
+  }
+
+  #historyPoints[data-dense=true] .chart-dot:not(:focus,[data-inspected=true]) .dot-mark {
+    stroke: none;
+    r: 1.8px;
+  }
+
+  #historyPoints [data-inspected=true] .dot-mark {
+    stroke: var(--vscode-focusBorder);
+    stroke-width: 3;
   }
 
   .chart-dot.partial,.chart-last.partial {
@@ -452,10 +514,9 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
 
   .chart-column:hover,.chart-column:focus-visible {
     fill: var(--chart-accent);
-    outline: none;
   }
 
-  .chart-column-hit {
+  .chart-dot-hit,.chart-column-hit {
     fill: transparent;
     stroke: none;
     pointer-events: all;
@@ -491,6 +552,13 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     content: '';
     width: 16px;
     border-top: 2px solid var(--chart-accent);
+  }
+
+  .chart-legend .partial-key::before {
+    width: 8px;
+    height: 8px;
+    border: 1px dashed currentColor;
+    border-radius: 50%;
   }
 
   .chart-legend .budget-key::before {
@@ -547,9 +615,11 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
   }
 
   .chart-tooltip {
-    position: absolute;
-    z-index: 1;
-    max-width: min(280px,100%);
+    position: relative;
+    width: min(340px,100%);
+    margin-top: 10px;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
     box-sizing: border-box;
     padding: 7px 10px;
     border: 1px solid var(--vscode-editorHoverWidget-border,var(--line));
@@ -560,7 +630,6 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     font-size: 12px;
     line-height: 1.5;
     pointer-events: none;
-    transform: translateY(-100%);
   }
 
   .chart-calendar-label {
@@ -617,48 +686,110 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     color: var(--vscode-foreground);
   }
 
-  .segmented-control button[aria-pressed=true] {
-    background: #238636;
-    color: #fff;
-    outline: 1px solid var(--line);
+  .hero-top,.usage,.section-head,.chart-summary,.remaining {
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
-  .segmented-control button[aria-pressed=true]:hover {
-    background: #1f7a30;
+  .toolbar {
+    margin-bottom: 10px;
   }
 
-  body.vscode-high-contrast .segmented-control button[aria-pressed=true],
-  body.vscode-high-contrast-light .segmented-control button[aria-pressed=true] {
-    background: var(--vscode-button-background);
-    color: var(--vscode-button-foreground);
+  #freshness,#identity,#sessionNote,#message,.renewal,#comparison,#adjustment {
+    margin-top: 8px;
   }
 
-  body.vscode-high-contrast .segmented-control button[aria-pressed=true]:hover,
-  body.vscode-high-contrast-light .segmented-control button[aria-pressed=true]:hover {
-    background: var(--vscode-button-hoverBackground);
-  }
-
-  footer {
-    margin-top: 24px;
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
-  }
-
-  footer dl {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 6px;
-    font-size: 11px;
+  #freshness,#identity,.renewal {
+    font-size: 12px;
     color: var(--muted);
-    margin: 0 0 18px;
   }
 
-  dt,dd {
-    margin: 0;
+  #updated {
+    display: none;
   }
 
-  dd {
-    text-align: right;
+  #freshness:is(:hover,:focus) #updated, #freshness[data-stale=true] #updated {
+    display: inline;
+  }
+
+  #freshness:is(:hover,:focus) #relative, #freshness[data-stale=true] #relative {
+    display: none;
+  }
+
+  #identity,#sessionNote {
+    margin-bottom: 12px;
+  }
+
+  #identity strong {
+    color: var(--vscode-foreground);
+  }
+
+  #today,#privacyNote {
+    border-top: 1px solid var(--vscode-widget-border,var(--muted));
+    margin-top: 12px;
+    padding-top: 10px;
+  }
+
+  #comparison,#adjustment {
+    font-weight: 600;
+  }
+
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 6px 0;
+  }
+
+  .preview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 5px 8px;
+  }
+
+  .preview[data-active=true] {
+    background: var(--vscode-list-inactiveSelectionBackground);
+    color: var(--vscode-list-inactiveSelectionForeground,var(--vscode-foreground));
+    border-left: 2px solid var(--vscode-focusBorder);
+  }
+
+  .preview svg {
+    vertical-align: middle;
+  }
+
+  #previews {
+    margin-top: 10px;
+  }
+
+  #historyPoints [tabindex]:focus-visible,summary:focus-visible,#freshness:focus-visible,
+  .segmented-control button[aria-pressed]:focus-visible {
+    outline: 2px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+  }
+
+  #historyPoints [tabindex]:focus-visible {
+    vector-effect: non-scaling-stroke;
+    stroke: var(--vscode-focusBorder);
+    stroke-width: 3;
+  }
+
+  @media(max-width:520px) {
+    .progress-row {
+      grid-template-columns: minmax(0,1fr) auto;
+    }
+    .progress-row progress {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .metrics {
+      grid-template-columns: 1fr;
+    }
+    .section-head {
+      align-items: flex-start;
+      gap: 10px;
+    }
   }
 
   #demoNote,#retry {
@@ -678,48 +809,18 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     .hero {
       padding: 16px;
     }
-    .metrics {
-      grid-template-columns: 1fr;
-    }
-    .section-head {
-      align-items: flex-start;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
     .usage strong {
       font-size: 40px;
     }
-    .progress-row {
-      grid-template-columns: 75px 1fr 45px;
-      gap: 8px;
-    }
-    footer dl {
-      grid-template-columns: 1fr;
-    }
-    dd {
-      text-align: left;
-    }
-    .remaining {
-      flex-wrap: wrap;
-    }
   }
 
-  #connect {
-    color: #fff;
-    background: #238636;
+  #connect[data-primary=true],#refresh,.segmented-control button[aria-pressed=true] {
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
     border-color: var(--vscode-contrastBorder,transparent);
   }
 
-  #connect:hover:not(:disabled) {
-    background: #1f7a30;
-  }
-
-  body.vscode-high-contrast #connect,body.vscode-high-contrast-light #connect {
-    color: var(--vscode-button-foreground);
-    background: var(--vscode-button-background);
-  }
-
-  body.vscode-high-contrast #connect:hover:not(:disabled),body.vscode-high-contrast-light #connect:hover:not(:disabled) {
+  #connect[data-primary=true]:hover:not(:disabled),#refresh:hover:not(:disabled),.segmented-control button[aria-pressed=true]:hover {
     background: var(--vscode-button-hoverBackground);
   }
 
@@ -781,24 +882,47 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
     ${__DEV__ ? '<div class="controls header-tools"><span id="demo" class="badge">DEMO</span></div>' : ''}
   </header>
 
-  <div class="hero">
+  <div class="toolbar">
+    <div id="welcome">
+      <p id="purpose"></p>
+      <p id="sessionNote" class="muted"></p>
+    </div>
+    <p id="identity"><span id="accountHeading"></span> · <strong id="accountLabel"></strong> · <span id="provider"></span></p>
+    <div class="controls">
+      <button id="refresh" aria-describedby="retry"></button>
+      <button id="copySummary"></button>
+      <button id="settings" aria-controls="preferences"></button>
+      <button id="connect"></button>
+      <button id="welcomeLanguage"></button>
+    </div>
+    <p id="retry"></p>
+    <p id="freshness" tabindex="0">
+      <span id="updatedHeading"></span> <span id="relative"></span><span id="updated"></span>
+    </p>
+  </div>
+  <div id="overview" class="hero">
     <div class="hero-top">
       <span id="period" class="muted"></span>
-      <span id="summary" class="status"></span>
+      <span class="status"><span id="icon" aria-hidden="true"></span> <span id="summary"></span></span>
     </div>
-    <div class="usage">
+    <div id="usage" class="usage">
       <strong id="percentage"></strong>
       <span id="budgetUsedLabel"></span>
     </div>
-    <p class="used-of"><span id="used"></span> / <span id="total"></span></p>
-    <div class="remaining">
+    <p id="amounts" class="used-of">
+      <span id="usageOnlyLabel"></span><span id="used"></span><span id="ofTotal"> / <span id="total"></span></span>
+    </p>
+    <div id="remainingRow" class="remaining">
       <span id="remainingLabel" class="muted"></span>
       <strong id="remaining"></strong>
     </div>
+    <p id="renewalRow" class="renewal"><span id="renewalHeading"></span> <strong id="untilRenewal"></strong> · <span id="renewal"></span></p>
+    <p id="today"></p>
+    <p id="privacyNote" class="muted"></p>
     <p id="message" class="muted" role="status" aria-live="polite"></p>
   </div>
 
-  <section aria-labelledby="progressHeading">
+  <section id="progress" aria-labelledby="progressHeading">
     <div class="section-head">
       <h2 id="progressHeading"></h2>
       <span id="daysLeft"></span>
@@ -813,9 +937,10 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
       <progress id="cycleBar" max="100"></progress>
       <strong id="cycleProgress"></strong>
     </div>
+    <p id="comparison"></p>
   </section>
 
-  <section aria-labelledby="paceHeading">
+  <section id="pace" aria-labelledby="paceHeading">
     <div class="section-head">
       <h2 id="paceHeading"></h2>
       <div id="days" class="controls segmented-control" role="group">
@@ -824,44 +949,54 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
       </div>
     </div>
     <div class="metrics">
-      <div class="metric">
+      <div id="averageCard" class="metric">
         <span id="averageHeading"></span>
         <strong id="dailyAverage"></strong>
         <small id="averageHint"></small>
       </div>
-      <div class="metric">
+      <div id="allowanceCard" class="metric">
         <span id="allowanceHeading"></span>
         <strong id="allowance"></strong>
         <small id="allowanceHint"></small>
       </div>
     </div>
-    <div class="forecast">
+    <p id="adjustment"></p>
+    <div id="forecast" class="forecast">
       <span id="projectionLabel"></span>
       <strong id="projection"></strong>
     </div>
     <p id="projectionHint" class="explanation"></p>
-    <div class="metrics forecast-metrics">
+    <div id="estimates" class="metrics forecast-metrics">
       <div class="metric">
         <span id="depletionHeading"></span>
         <strong id="depletion"></strong>
       </div>
-      <div class="metric">
+      <div id="excessCard" class="metric">
         <span id="excessHeading"></span>
         <strong id="excess"></strong>
       </div>
     </div>
     <p id="forecastHint" class="explanation"></p>
-    <p class="explanation"><span id="baselinePrefix"></span> <span id="baseRate"></span>. <span id="calendarNote"></span></p>
+    <p id="baseline" class="explanation"><span id="baselinePrefix"></span> <span id="baseRate"></span>. <span id="calendarNote"></span></p>
   </section>
 
-  <section aria-labelledby="historyHeading">
+  <section id="historySection" aria-labelledby="historyHeading">
     <div class="section-head">
       <h2 id="historyHeading"></h2>
       <span id="historyMaximum"></span>
     </div>
-    <div id="chartMetrics" class="controls segmented-control" role="group">
-      <button id="metricCumulative" aria-pressed="false"></button>
-      <button id="metricDaily" aria-pressed="false"></button>
+    <div class="chart-controls">
+      <div id="chartMetrics" class="controls segmented-control" role="group">
+        <button id="metricCumulative" aria-pressed="false"></button>
+        <button id="metricDaily" aria-pressed="false"></button>
+      </div>
+      <label><span id="rangeLabel"></span>
+        <select id="chartRange">
+          <option id="rangeCycle" value="cycle"></option>
+          <option id="rangeWeek" value="7"></option>
+          <option id="rangeFortnight" value="14"></option>
+        </select>
+      </label>
     </div>
     <div id="historyPlot" class="history-card">
       <div class="chart-summary">
@@ -874,7 +1009,7 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
       </div>
       <div class="chart-body">
         <div class="chart-plot">
-          <svg id="historyChart" viewBox="0 0 ${chartLayout.svgWidth} ${chartLayout.svgHeight}" preserveAspectRatio="none" role="img">
+          <svg id="historyChart" viewBox="0 0 ${chartLayout.svgWidth} ${chartLayout.svgHeight}" preserveAspectRatio="none" role="group" aria-describedby="chartHelp">
             <defs>
               <clipPath id="historyWithinClip"><path id="historyWithinClipShape"></path></clipPath>
               <clipPath id="historyOverClip"><path id="historyOverClipShape"></path></clipPath>
@@ -893,13 +1028,14 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
             </defs>
             <path class="chart-grid" d="${[0, 1, 2].map(step => `M${chartLayout.left} ${chartLayout.top + step * chartLayout.height / 3}H${chartLayout.right}`).join('')}"></path>
             <path class="chart-axis" d="M${chartLayout.left} ${chartLayout.bottom}H${chartLayout.right}"></path>
+            <path id="historyToday" aria-hidden="true"></path>
+            <path id="historyForecast" aria-hidden="true"></path>
             <g id="historyPoints"></g>
             <path id="historyBudget"></path>
             <path id="historyBudgetLeader"></path>
             <g id="historyCalendarMarks"></g>
           </svg>
           <div id="historyCalendarTicks"></div>
-          <div id="historyTooltip" class="chart-tooltip" role="tooltip" hidden></div>
         </div>
         <div class="chart-target">
           <div id="historyBudgetTargetPosition" class="chart-target-content">
@@ -914,17 +1050,40 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
         <span id="historyWithinLabel" class="good-key"></span>
         <span id="historyOverLabel" class="over-key"></span>
         <span id="historyBudgetLabel" class="budget-key"></span>
+        <span id="forecastKey" class="forecast-key"></span>
+        <span id="todayKey" class="today-key"></span>
+        <span id="historyPartial" class="partial-key"></span>
       </div>
+      <div id="historyTooltip" class="chart-tooltip" role="tooltip" hidden></div>
+      <p id="chartHelp" class="explanation"></p>
       <p id="historyColumnsNote" class="explanation" hidden></p>
     </div>
     <p id="historyMessage" class="explanation" role="status"></p>
+    <div id="weekSummary" hidden>
+      <h3 id="weekLabel"></h3>
+      <p class="explanation" id="weeklyComparison"></p>
+    </div>
   </section>
 
-  <section class="customization" aria-labelledby="customizationHeading">
-    <h2 id="customizationHeading"></h2>
+  <details id="preferences" class="customization">
+    <summary id="customizationHeading"></summary>
     <div class="customization-row">
       <label id="languageLabel" for="language"></label>
       <button id="language"></button>
+    </div>
+    <div class="customization-row">
+      <span id="privacyLabel"></span>
+      <button id="togglePrivacy" aria-pressed="false"></button>
+    </div>
+    <div class="customization-row">
+      <label id="statusMetricLabel" for="statusMetric"></label>
+      <select id="statusMetric">
+        <option id="metricUsed" value="used"></option>
+        <option id="metricRemaining" value="remaining"></option>
+        <option id="metricCredits" value="remainingCredits"></option>
+        <option id="metricAllowance" value="dailyAllowance"></option>
+        <option id="metricProjection" value="projection"></option>
+      </select>
     </div>
     <div class="customization-row">
       <label id="statusStyleLabel" for="statusStyle"></label>
@@ -935,6 +1094,23 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
         <option id="styleDots" value="dots"></option>
       </select>
     </div>
+    <div id="previews">
+      <p id="example" class="muted"></p>
+      <div id="rowtext" class="preview"><span id="nametext"></span><strong id="previewtext"></strong></div>
+      <div id="rowcompact" class="preview">
+        <span id="namecompact"></span>
+        <strong>
+          <svg id="compactIcon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M2 7V5Q2 1 8 1T14 5V7L15 8V11L11 14H5L1 11V8ZM3 8V12M13 8V12M6 9V11M10 9V11"/>
+            <rect x="3" y="3" width="4.5" height="4" rx="1.5"/>
+            <rect x="8.5" y="3" width="4.5" height="4" rx="1.5"/>
+          </svg>
+          <span id="previewcompact"></span>
+        </strong>
+      </div>
+      <div id="rowbar" class="preview"><span id="namebar"></span><strong id="previewbar"></strong></div>
+      <div id="rowdots" class="preview"><span id="namedots"></span><strong id="previewdots"></strong></div>
+    </div>
     <div class="customization-row">
       <label id="chartStyleLabel" for="chartStyle"></label>
       <select id="chartStyle">
@@ -942,31 +1118,16 @@ export function renderHtml(model: ViewModel, nonce: string, iconUri = '', cspSou
         <option id="chartColumns" value="columns"></option>
       </select>
     </div>
-    <div id="historyFile" class="history-file" hidden>
-      <div class="customization-row">
-        <span id="historyFileLabel"></span>
-        <div class="controls" role="group" aria-labelledby="historyFileLabel">
-          <button id="revealHistory"></button>
-          <button id="openHistory"></button>
-        </div>
-      </div>
-      <p id="historyFileNote" class="explanation"></p>
+  </details>
+  <details id="historyFile" class="history-file" hidden>
+    <summary id="historyFileLabel"></summary>
+    <div class="controls" role="group" aria-labelledby="historyFileLabel">
+      <button id="revealHistory"></button>
+      <button id="openHistory"></button>
     </div>
-  </section>
-
-  <footer>
-    <dl>
-      <dt id="accountHeading" hidden></dt><dd id="accountLabel" hidden></dd>
-      <dt id="renewalHeading"></dt><dd id="renewal"></dd>
-      <dt id="updatedHeading"></dt><dd id="updated"></dd>
-    </dl>
-    <div class="controls">
-      <button id="refresh"></button>
-      <button id="connect"></button>
-    </div>
-    <p id="retry"></p>
-    ${__DEV__ ? '<p id="demoNote"></p>' : ''}
-  </footer>
+    <p id="historyFileNote" class="explanation"></p>
+  </details>
+  ${__DEV__ ? '<p id="demoNote"></p>' : ''}
 </main>
 <script nonce="${nonce}">
 const initialModel = ${initial};

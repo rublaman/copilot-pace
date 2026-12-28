@@ -35,13 +35,21 @@ describe('Installed production VSIX', () => {
   it('ships only user-facing commands and settings in its manifest', async () => {
     const manifest = JSON.parse(await readFile(vscode.Uri.joinPath(extension.extensionUri, 'package.json').fsPath, 'utf8'));
     assert.deepEqual(manifest.contributes.commands.map((item: { command: string }) => item.command), [
-      'copilotPace.showDetails', 'copilotPace.refresh', 'copilotPace.connect',
+      'copilotPace.showDetails', 'copilotPace.refresh', 'copilotPace.connect', 'copilotPace.togglePrivacyMode',
     ]);
-    assert.deepEqual(Object.keys(manifest.contributes.configuration.properties).sort(), ['copilotPace.authProvider', 'copilotPace.chartMetric', 'copilotPace.chartStyle', 'copilotPace.dayMode', 'copilotPace.language', 'copilotPace.pollIntervalMinutes', 'copilotPace.statusStyle']);
+    assert.deepEqual(Object.keys(manifest.contributes.configuration.properties).sort(), ['copilotPace.authProvider', 'copilotPace.chartMetric', 'copilotPace.chartStyle', 'copilotPace.dayMode', 'copilotPace.language', 'copilotPace.notifications.enabled',
+      'copilotPace.notifications.overPace', 'copilotPace.notifications.thresholds', 'copilotPace.pollIntervalMinutes',
+      'copilotPace.privacyMode', 'copilotPace.statusMetric', 'copilotPace.statusStyle']);
     assert.equal(manifest.contributes.configuration.properties['copilotPace.chartMetric'].default, 'cumulative');
     assert.deepEqual(manifest.contributes.configuration.properties['copilotPace.chartMetric'].enum, ['cumulative', 'daily']);
     assert.equal(manifest.contributes.configuration.properties['copilotPace.chartStyle'].default, 'line');
     assert.deepEqual(manifest.contributes.configuration.properties['copilotPace.chartStyle'].enum, ['line', 'columns']);
+    const properties = manifest.contributes.configuration.properties;
+    assert.equal(properties['copilotPace.statusMetric'].default, 'used');
+    assert.equal(properties['copilotPace.privacyMode'].default, false);
+    assert.equal(properties['copilotPace.notifications.enabled'].default, false);
+    assert.equal(properties['copilotPace.notifications.overPace'].default, false);
+    assert.deepEqual(properties['copilotPace.notifications.thresholds'].default, [80, 90, 100]);
     assert.equal(manifest.contributes.configuration.properties['copilotPace.statusStyle'].default, 'text');
     assert.deepEqual(manifest.contributes.configuration.properties['copilotPace.statusStyle'].enum, ['text', 'compact', 'bar', 'dots']);
     assert.equal(manifest.contributes.configuration.properties['copilotPace.authProvider'].default, 'auto');
