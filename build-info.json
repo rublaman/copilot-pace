@@ -1,13 +1,13 @@
 {
-  "sha256": "adcf976bd1199261444c2d34e15752f0aa721223c46fd3f53c781200111d37a8",
-  "dirty": false,
-  "runUrl": null,
-  "version": "1.4.17",
-  "name": "copilot-pace",
-  "file": "copilot-pace-1.4.17.vsix",
-  "preview": true,
-  "node": "v26.13.1",
   "npm": "11.20.0",
   "publisher": "rubenblancomanzano",
-  "sha": "b1327af60c7cbc7fef87c8b9f63d168a25d655d2"
+  "preview": true,
+  "file": "copilot-pace-1.4.17.vsix",
+  "dirty": false,
+  "sha256": "d6c98f7081c1fc3c451e5154ab850995255bf383d3c9ee8e54d0f9c19e2817f8",
+  "version": "1.4.17",
+  "name": "copilot-pace",
+  "runUrl": null,
+  "node": "v26.13.1",
+  "sha": "8dd8713b4155f805bb5a671681451630da5a93d0"
 }
