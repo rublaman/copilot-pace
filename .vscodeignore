@@ -1,4 +1,5 @@
 .git/**
+.agents/**
 .github/**
 .vscode/**
 .vscode-test/**

@@ -13,6 +13,28 @@ function setup(transport: HttpTransport, sessions: SessionProvider = new MockSes
   return { service, advance: (ms: number) => { time += ms; } };
 }
 describe('Quota service', () => {
+  it('ignores refresh requests after disposal without looking up an account', async () => {
+    const { service } = setup({ request: async () => assert.fail('Unexpected quota request') },
+      { get: async () => assert.fail('Unexpected session lookup') });
+    service.dispose();
+    await service.refresh();
+    await service.refresh(true);
+  });
+
+  it('backs off after an unexpected transport exception without exposing its contents', async () => {
+    const { service, advance } = setup({ request: async () => { throw new Error('private response body'); } });
+    try {
+      await service.refresh();
+      assert.equal(service.current.failure?.code, 'network');
+      assert.doesNotMatch(service.current.failure!.message, /private response body/);
+      const firstRetry = service.nextAllowedAt;
+      assert.equal(firstRetry, Date.parse('2026-10-16T00:00:30Z'));
+      advance(30_000);
+      await service.refresh();
+      assert.equal(service.nextAllowedAt, firstRetry + 60_000);
+    } finally { service.dispose(); }
+  });
+
   it('preserves safe configuration errors, clears old quota and never queries an unrelated host', async () => {
     let invalid = false;
     let requests = 0;

@@ -32,6 +32,26 @@ describe('Installed production VSIX', () => {
     api?.dispose();
     if (originalSettings !== undefined) await writeFile(settingsPath, originalSettings);
   });
+  it('preserves the selected status metric through privacy changes in the installed extension', async () => {
+    const config = vscode.workspace.getConfiguration('copilotPace');
+    const originalMetric = config.inspect('statusMetric')?.globalValue;
+    const originalPrivacy = config.inspect('privacyMode')?.globalValue;
+    try {
+      await api.receiveMessage({ action: 'statusMetric', value: 'remainingCredits' });
+      await vscode.commands.executeCommand('copilotPace.togglePrivacyMode');
+      assert.equal(api.getModel().privacy, true);
+      assert.equal(api.getModel().showHistoryFile, false);
+      assert.equal(vscode.workspace.getConfiguration('copilotPace').get('statusMetric'), 'remainingCredits');
+      await api.receiveMessage({ action: 'togglePrivacy' });
+      assert.equal(api.getModel().privacy, false);
+      assert.equal(api.getModel().statusMetric, 'remainingCredits');
+      assert.equal(api.getModel().demo, false);
+    } finally {
+      await config.update('statusMetric', originalMetric, vscode.ConfigurationTarget.Global);
+      await config.update('privacyMode', originalPrivacy, vscode.ConfigurationTarget.Global);
+    }
+  });
+
   it('ships only user-facing commands and settings in its manifest', async () => {
     const manifest = JSON.parse(await readFile(vscode.Uri.joinPath(extension.extensionUri, 'package.json').fsPath, 'utf8'));
     assert.deepEqual(manifest.contributes.commands.map((item: { command: string }) => item.command), [

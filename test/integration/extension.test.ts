@@ -167,7 +167,11 @@ describe('Copilot Pace in the Extension Development Host', () => {
     assert.ok(tooltip.value.includes(`Daily allowance: **${model.allowance}** · Mon–Sun`));
     assert.ok(!tooltip.value.includes('Every day'));
     assert.equal(tooltip.value.match(/Daily allowance/g)?.length, 1);
-    assert.ok(tooltip.value.includes('Projected at renewal:'));
+    const snapshot = api.getState().snapshot;
+    assert.ok(snapshot?.cycle);
+    const firstDay = snapshot.asOf - snapshot.cycle.start < 86_400_000;
+    assert.equal(tooltip.value.includes('Projected at renewal:'), !firstDay);
+    assert.equal(tooltip.value.includes('Calculating pace'), firstDay);
     assert.ok(tooltip.value.includes(`Updated ${model.updated}`));
     assert.ok(!tooltip.value.includes('**Daily pace**'));
     assert.ok(!tooltip.value.includes('Cycle baseline:'));

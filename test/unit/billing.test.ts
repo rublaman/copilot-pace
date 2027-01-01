@@ -45,6 +45,62 @@ function setup(options: { scope?: 'user' | 'organization' | 'enterprise'; deny?:
 }
 
 describe('Optional daily billing usage', () => {
+  for (const [reason, databaseId, nodes] of [
+    ['different viewer', 99, [{ slug: 'company' }]],
+    ['invalid slug', 42, [{ slug: 'bad slug' }]],
+    ['oversized discovery', 42, Array.from({ length: 21 }, () => ({ slug: 'company' }))],
+  ] as const) {
+    it(`ignores Enterprise billing discovery with ${reason}`, async () => {
+      const { billing, transport, requests } = setup({ scope: 'enterprise' });
+      const original = transport.api;
+      transport.api = async (...args) => args[0] === '/graphql'
+        ? ok({ data: { viewer: { databaseId, enterprises: { nodes, pageInfo: { hasNextPage: false } } } } })
+        : original(...args);
+      const days = await billing.read(session, snapshot, { copilot_plan: 'enterprise' }, new AbortController().signal);
+      assert.deepEqual(days, []);
+      assert.deepEqual(requests.map(item => item.path), ['/user']);
+    });
+  }
+
+  it('keeps an explicit zero distinct from a missing daily report', () => {
+    const target = { kind: 'user' as const, name: 'octocat' };
+    const zero = report('user', 'octocat', 1, 0);
+    assert.deepEqual(creditReport(zero, target, start, 'octocat', true), { used: 0, hasCredits: true });
+    assert.deepEqual(creditReport({ ...zero, usageItems: [] }, target, start, 'octocat', true), { used: 0, hasCredits: false });
+  });
+  it('rejects malformed or overflowing rows instead of displaying a partial total', () => {
+    const target = { kind: 'user' as const, name: 'octocat' };
+    const body = report('user', 'octocat', 1, Number.MAX_VALUE);
+    for (const extra of [null, { product: 1 }, body.usageItems[0]]) {
+      const mixed = { ...body, usageItems: [...body.usageItems, extra] };
+      assert.equal(creditReport(mixed, target, start, 'octocat', true), undefined);
+    }
+  });
+  it('skips future, expired and oversized billing cycles before account lookup', async () => {
+    const { billing, requests } = setup();
+    for (const cycle of [{ start: now + 1, end }, { start, end: now }, { start, end: start + 33 * UTC_DAY }]) {
+      const result = await billing.read(session, { ...snapshot, cycle }, {}, new AbortController().signal);
+      assert.deepEqual(result, []);
+    }
+    assert.equal(requests.length, 0);
+  });
+  it('uses the single organization discovered for a matching managed account', async () => {
+    const { billing, requests } = setup({ scope: 'organization' });
+    const result = await billing.read(session, snapshot, { copilot_plan: 'business' }, new AbortController().signal);
+    assert.equal(result.length, 3);
+    assert.deepEqual(requests.slice(0, 2).map(item => item.path), ['/user', '/graphql']);
+    assert.ok(requests.slice(2).every(item => item.path.startsWith('/organizations/team/') && item.path.includes('user=octocat')));
+  });
+  it('retains accepted reports and stops when the next daily report loses access', async () => {
+    const { billing, transport, requests } = setup();
+    const original = transport.api;
+    transport.api = async (...args) => args[0].includes('&day=2')
+      ? { status: 403, headers: {}, body: undefined } : original(...args);
+    const result = await billing.read(session, snapshot, {}, new AbortController().signal);
+    assert.deepEqual(result, [{ day: start + 2 * UTC_DAY, used: 50, partial: true }]);
+    assert.ok(!requests.some(item => item.path.includes('&day=1')));
+  });
+
   it('does not replace local intervals with a zero for an empty billing response', async () => {
     const { billing } = setup({ emptyDay: 3 });
     const days = await billing.read(session, snapshot, { copilot_plan: 'individual_pro' }, new AbortController().signal);

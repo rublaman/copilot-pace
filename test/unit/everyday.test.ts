@@ -21,6 +21,25 @@ const history = [
 ];
 
 describe('Everyday controls', () => {
+  it('explains why a weekday allowance is unavailable on the final Saturday of a cycle', () => {
+    const saturday = Date.UTC(2026, 9, 31, 12);
+    const current = { ...state, updatedAt: saturday, snapshot: { ...snapshot, asOf: saturday } };
+    const model = createViewModel(current, { now: () => new Date(saturday) }, 'weekdays', false, '', 0, 'en',
+      { statusMetric: 'dailyAllowance' });
+    assert.equal(model.allowance, '—');
+    assert.match(model.statusText, /No eligible days remain before renewal/);
+    assert.ok(!model.statusText.includes('Infinity'));
+  });
+
+  it('rejects future readings and malformed thresholds without suppressing a valid pace warning', () => {
+    const options = { enabled: true, thresholds: '80,90', overPace: true };
+    const high = { ...state, snapshot: { ...snapshot, used: 3510, usedPercent: 90 } };
+    assert.deepEqual(usageAlerts(high, new Date(asOf - 1), 'all', false, options), []);
+    assert.deepEqual(usageAlerts(high, clock.now(), 'all', false, options), ['overPace']);
+    const exhausted = { ...state, snapshot: { ...snapshot, used: 3900, usedPercent: 100 } };
+    assert.deepEqual(usageAlerts(exhausted, clock.now(), 'all', false, { ...options, thresholds: [100] }), [100]);
+  });
+
   it('uses the remaining fraction in every style and preserves pace and overage', () => {
     for (const statusStyle of ['text', 'compact', 'bar', 'dots'] as const) {
       const options = { statusStyle, statusMetric: 'remaining' as const };

@@ -2,6 +2,12 @@ import * as assert from 'node:assert/strict';
 import { resolveStatusStyle, statusText } from '../../src/status';
 
 describe('Status bar styles', () => {
+  it('restores every supported non-default style from saved preferences', () => {
+    assert.equal(resolveStatusStyle('compact'), 'compact');
+    assert.equal(resolveStatusStyle('bar'), 'bar');
+    assert.equal(resolveStatusStyle('dots'), 'dots');
+  });
+
   it('keeps the existing appearance as default and validates saved preferences', () => {
     assert.equal(resolveStatusStyle(undefined), 'text');
     assert.equal(resolveStatusStyle('invalid'), 'text');
