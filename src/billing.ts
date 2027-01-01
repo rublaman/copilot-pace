@@ -161,7 +161,7 @@ export class BillingUsage implements DailyUsageProvider {
         const ttl = day >= today - UTC_DAY ? HOUR : 24 * HOUR;
         if (saved && now - saved.checkedAt < ttl) continue;
         const daily = await report(target, day);
-        if (daily && active()) cache.set(day, { item: { day, used: daily.used, partial: day === today }, checkedAt: now });
+        if (daily?.hasCredits && active()) cache.set(day, { item: { day, used: daily.used, partial: day === today }, checkedAt: now });
       }
     } catch {
       // Supplemental billing must never break quota, trigger reconnection or expose response bodies.

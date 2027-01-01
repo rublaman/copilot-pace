@@ -4,6 +4,16 @@ import { GitHubSessions } from '../../src/sessions';
 import { resolveConnection } from '../../src/connection';
 
 describe('GitHub session options', () => {
+  it('blocks silent, interactive and forced Enterprise login until the instance change is reloaded', async () => {
+    const connection = resolveConnection({ provider: 'github-enterprise', enterpriseUri: 'https://corp.ghe.com' });
+    const sessions = new GitHubSessions({
+      getSession: async () => assert.fail('Unexpected authentication before reload'),
+    }, () => 'en', { ...connection, requiresReload: true });
+    await assert.rejects(sessions.get(false), { code: 'configurationChanged' });
+    await assert.rejects(sessions.get(true), { code: 'configurationChanged' });
+    await assert.rejects(sessions.get(true, true), { code: 'configurationChanged' });
+  });
+
   it('uses the current Spanish preference for interactive prompts without changing scopes or silent behavior', async () => {
     const calls: unknown[][] = [];
     const getSession = (async (...args: unknown[]) => {

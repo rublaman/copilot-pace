@@ -44,6 +44,21 @@ function engine(status: number, body: string, options: { pending?: boolean; fail
   return { factory, urls, inspect: () => ({ url: capturedUrl, options: capturedOptions, payload: capturedPayload }) };
 }
 describe('Real HTTP adapter with a simulated network engine', () => {
+  it('pauses quota and billing together while an Enterprise instance change awaits reload', async () => {
+    const fake = engine(200, '{}');
+    const connection = resolveConnection({ provider: 'github-enterprise', enterpriseUri: 'https://corp.ghe.com' });
+    const transport = new GitHubTransport('1.149.0', 10000, fake.factory, { ...connection, requiresReload: true });
+    const signal = new AbortController().signal;
+    await assert.rejects(transport.request('synthetic', signal), { code: 'configurationChanged' });
+    await assert.rejects(transport.api('/user', 'synthetic', signal), { code: 'configurationChanged' });
+    assert.deepEqual(fake.urls, []);
+  });
+  it('takes the first rate limit reset when the server sends multiple headers', async () => {
+    const fake = engine(429, '', { headers: { 'x-ratelimit-reset': ['61', '300'] } });
+    const response = await new GitHubTransport('1.149.0', 10000, fake.factory).request('synthetic', new AbortController().signal);
+    assert.equal(responseError(response, 1000)?.retryAt, 61000);
+  });
+
   it('keeps billing and read-only account discovery on the selected host with the existing transport protections', async () => {
     const fake = engine(200, '{}');
     const connection = resolveConnection({ provider: 'github-enterprise', enterpriseUri: 'https://corp.ghe.com' });

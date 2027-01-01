@@ -22,6 +22,7 @@ function harness(initial: Record<string, unknown> = {}, options: {
   trusted?: boolean;
   authenticate?: (provider: string, options: vscode.AuthenticationGetSessionOptions) => Promise<vscode.AuthenticationSession | undefined>;
   pendingNetwork?: boolean;
+  writeClipboard?: (value: string) => Promise<void>;
   pluralSupported?: boolean;
   storageDirectory?: string;
   apiResponse?: (url: string) => { status: number; body: unknown };
@@ -49,7 +50,9 @@ function harness(initial: Record<string, unknown> = {}, options: {
   const fireConfiguration = (key: string) => configurationListeners.forEach(listener => listener({
     affectsConfiguration: section => key === section || key.startsWith(`${section}.`),
   }));
+  const notices: string[] = [];
   const host = {
+    env: { clipboard: { writeText: options.writeClipboard } },
     version: '1.141.0',
     Uri: { joinPath: (base: URL, ...parts: string[]) => new URL(parts.join('/'), base), file: (fsPath: string) => ({ fsPath }) },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 }, StatusBarAlignment: { Right: 2 },
@@ -67,8 +70,8 @@ function harness(initial: Record<string, unknown> = {}, options: {
     window: {
       createStatusBarItem: () => ({ text: '', show() { }, dispose() { } }),
       showTextDocument: async (document: { fsPath: string }) => { shownFiles.push(document.fsPath); },
-      showInformationMessage: async () => {},
-      showErrorMessage: async () => {},
+      showInformationMessage: async (message: string) => { notices.push(message); },
+      showErrorMessage: async (message: string) => { notices.push(message); },
       showQuickPick: async (items: Array<{ provider: string }>) => {
         pickedChoices.push(Array.from(items, item => item.provider));
         return items.find(item => item.provider === choice);
@@ -194,7 +197,7 @@ function harness(initial: Record<string, unknown> = {}, options: {
   });
   const api = module.exports.activate(context as unknown as vscode.ExtensionContext) as TestApi;
   return {
-    api, authCalls, requests, allRequests, settings, pickedChoices, openedFiles, shownFiles, revealedFiles, timers,
+    api, notices, authCalls, requests, allRequests, settings, pickedChoices, openedFiles, shownFiles, revealedFiles, timers,
     fireTimer: (delay: number) => {
       const selected = [...timers].find(([, task]) => task.delay === delay);
       assert.ok(selected, `No timer scheduled for ${delay}ms`);
@@ -216,6 +219,130 @@ function harness(initial: Record<string, unknown> = {}, options: {
 }
 
 describe('Connection integration with native VS Code services', () => {
+  it('cancels display of an opening journal when privacy is enabled and restores access afterwards', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'pace-private-history-'));
+    let finishOpen: (() => void) | undefined;
+    const host = harness({}, {
+      storageDirectory: directory,
+      openDocument: async uri => {
+        await new Promise<void>(resolve => { finishOpen = resolve; });
+        return uri;
+      },
+    });
+    try {
+      const deadline = Date.now() + 5000;
+      while (!host.api.getModel().canOpenHistory) {
+        assert.ok(Date.now() < deadline, 'Expected a saved journal');
+        await settle();
+      }
+      const opening = host.api.receiveMessage({ action: 'openHistory' });
+      while (!finishOpen) {
+        assert.ok(Date.now() < deadline, 'Expected the journal to start opening');
+        await settle();
+      }
+      await host.api.receiveMessage({ action: 'togglePrivacy' });
+      finishOpen();
+      await opening;
+      await host.api.receiveMessage({ action: 'revealHistory' });
+      assert.deepEqual(host.shownFiles, []);
+      assert.deepEqual(host.revealedFiles, []);
+      await host.api.receiveMessage({ action: 'togglePrivacy' });
+      await host.api.receiveMessage({ action: 'revealHistory' });
+      assert.equal(host.revealedFiles.length, 1);
+      assert.deepEqual(host.revealedFiles, host.openedFiles);
+    } finally {
+      host.dispose();
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+
+  it('leaves the clipboard untouched before the first reading and after disconnection', async () => {
+    const clipboard: string[] = [];
+    let connected = true;
+    const host = harness({}, {
+      pendingNetwork: true,
+      authenticate: async () => connected ? session('github') : undefined,
+      writeClipboard: async value => { clipboard.push(value); },
+    });
+    try {
+      await settle();
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.deepEqual(clipboard, []);
+      host.completeRequest(0);
+      await settle();
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.equal(clipboard.length, 1);
+      connected = false;
+      host.sessionChanged('github');
+      await settle();
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.equal(clipboard.length, 1);
+    } finally { host.dispose(); }
+  });
+
+  it('keeps the scheduled quota refresh across cosmetic changes', async () => {
+    const host = harness({}, { now: () => Date.UTC(2026, 9, 15) });
+    try {
+      await settle();
+      const scheduled = [...host.timers].find(([, task]) => task.delay === 15 * 60000);
+      assert.ok(scheduled);
+      host.set('copilotPace.language', 'es-ES');
+      host.set('copilotPace.privacyMode', true);
+      assert.ok(host.timers.has(scheduled[0]));
+      host.set('copilotPace.pollIntervalMinutes', 10);
+      assert.equal(host.timers.has(scheduled[0]), false);
+      assert.ok([...host.timers.values()].some(task => task.delay === 10 * 60000));
+    } finally {
+      host.dispose();
+    }
+  });
+  it('sends one percentage-only notice for multiple thresholds in privacy mode', async () => {
+    const storageDirectory = await mkdtemp(join(tmpdir(), 'pace-notices-'));
+    const host = harness({
+      'copilotPace.notifications.enabled': true,
+      'copilotPace.notifications.thresholds': [25, 20, 20],
+      'copilotPace.privacyMode': true,
+    }, { storageDirectory, now: () => Date.UTC(2026, 9, 15) });
+    try {
+      const deadline = Date.now() + 1500;
+      while (!host.notices.length && Date.now() < deadline) await settle();
+      assert.deepEqual(host.notices, ['Copilot Pace · Usage reached 20%, 25%']);
+    } finally {
+      host.dispose();
+      await rm(storageDirectory, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+  it('redacts an in-flight refresh and copies only a validated current summary', async () => {
+    const clipboard: string[] = [];
+    const host = harness({}, {
+      pendingNetwork: true,
+      writeClipboard: async value => {
+        if (clipboard.length === 2) throw new Error('denied');
+        clipboard.push(value);
+      },
+    });
+    try {
+      await settle();
+      await host.api.receiveMessage({ action: 'togglePrivacy' });
+      host.completeRequest(0);
+      await settle();
+      assert.equal(host.api.getRenderedModel().accountLabel, '');
+      assert.equal(host.api.getRenderedModel().used, '—');
+      await host.api.receiveMessage({ action: 'copySummary', value: 'untrusted' });
+      assert.equal(clipboard.length, 0);
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.match(clipboard[0]!, /25%/);
+      assert.doesNotMatch(clipboard[0]!, /github|credits/i);
+      await host.api.receiveMessage({ action: 'togglePrivacy' });
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.match(clipboard[1]!, /75 credits/);
+      assert.doesNotMatch(clipboard[1]!, /github/i);
+      await host.api.receiveMessage({ action: 'copySummary' });
+      assert.match(host.notices.at(-1)!, /Could not write/);
+    } finally {
+      host.dispose();
+    }
+  });
   it('keeps the rendered model paired with its hover across a clock rounding boundary', async () => {
     const cycleEnd = Date.parse('2026-11-01T00:00Z');
     const boundary = cycleEnd - 75 / 58.75 * 86_400_000;
@@ -1001,5 +1128,99 @@ describe('Connection integration with native VS Code services', () => {
       assert.equal(host.requests[0]?.url, 'https://api.github.com/copilot_internal/user');
       assert.equal(host.api.getModel().accountLabel, 'github');
     } finally { host.dispose(); }
+  });
+});
+
+describe('Upgrading local history from Copilot Pace 1.4.16', () => {
+  // Freeze the old GitHub identity and wire format independently of the current writer.
+  const key = '64c54fd817c77d9d8daa116ff3dd887249e26969216575ac797b8cd54ef67643';
+  const cycle = { start: Date.UTC(2026, 9, 1), end: Date.UTC(2026, 10, 1) };
+  const now = Date.UTC(2026, 9, 21, 12);
+  const old = [
+    { at: Date.UTC(2026, 9, 2, 10), used: 1.25, total: 100, ...cycle },
+    { at: Date.UTC(2026, 9, 11, 10), used: 8, total: 100, ...cycle },
+    { at: Date.UTC(2026, 9, 21, 10), used: 10, total: 100, ...cycle },
+  ];
+  let storageDirectory: string;
+  const files = old.map(item => ({
+    name: key + '.' + new Date(item.at).toISOString().slice(0, 10) + '.11111111-1111-1111-1111-111111111111.json',
+    body: JSON.stringify({ version: 1, observations: [item] }),
+  }));
+
+  beforeEach(async () => {
+    storageDirectory = await mkdtemp(join(tmpdir(), 'pace-upgrade-'));
+    for (const file of files) await writeFile(join(storageDirectory, file.name), file.body);
+  });
+
+  afterEach(async () => {
+    await rm(storageDirectory, { recursive: true, force: true, maxRetries: 3 });
+  });
+
+  async function checkOriginals() {
+    for (const file of files) assert.equal(await readFile(join(storageDirectory, file.name), 'utf8'), file.body);
+  }
+
+  async function waitForPersistence(host: ReturnType<typeof harness>, count: number) {
+    const store = new HistoryStore(storageDirectory);
+    const deadline = Date.now() + 5000;
+    while ((await store.read(key, now, cycle)).length !== count || !host.api.getModel().canOpenHistory) {
+      assert.ok(Date.now() < deadline, 'Expected legacy history alongside the fresh observation');
+      await settle();
+    }
+  }
+
+  it('restores all original points after changing ranges, metrics and privacy', async () => {
+    const host = harness({}, { storageDirectory, now: () => now });
+    try {
+      await waitForPersistence(host, 4);
+      const timestamps = () => Array.from(host.api.getModel().history, point => point.at);
+      const expected = [...old.map(item => item.at), now];
+      assert.deepEqual(timestamps(), expected);
+      for (const [value, first] of [['7', 2], ['14', 1], ['cycle', 0]] as const) {
+        await host.api.receiveMessage({ action: 'chartRange', value });
+        assert.deepEqual(timestamps(), expected.slice(first));
+      }
+      host.set('copilotPace.chartMetric', 'daily');
+      assert.equal(host.api.getModel().historyLatest, '15 credits');
+      host.set('copilotPace.privacyMode', true);
+      assert.equal(host.api.getModel().history.length, 0);
+      host.set('copilotPace.statusMetric', 'projection');
+      host.set('copilotPace.chartMetric', 'cumulative');
+      host.set('copilotPace.privacyMode', false);
+      assert.deepEqual(timestamps(), expected);
+      await checkOriginals();
+    } finally {
+      host.dispose();
+    }
+  });
+
+  it('preserves old journals when alerts first write in privacy mode and after restart', async () => {
+    const host = harness({
+      'copilotPace.privacyMode': true,
+      'copilotPace.notifications.enabled': true,
+      'copilotPace.notifications.thresholds': [20],
+    }, { storageDirectory, now: () => now - 1000 });
+    try {
+      const deadline = Date.now() + 5000;
+      while (!host.notices.length) {
+        assert.ok(Date.now() < deadline, 'Expected a threshold notification');
+        await settle();
+      }
+      host.set('copilotPace.privacyMode', false);
+      await waitForPersistence(host, 4);
+      await checkOriginals();
+    } finally {
+      host.dispose();
+    }
+    const restarted = harness({}, { storageDirectory, now: () => now });
+    try {
+      await waitForPersistence(restarted, 5);
+      const saved = await new HistoryStore(storageDirectory).read(key, now, cycle);
+      assert.deepEqual(saved.slice(0, old.length), old);
+      assert.deepEqual(saved.slice(-2).map(item => item.at), [now - 1000, now]);
+      await checkOriginals();
+    } finally {
+      restarted.dispose();
+    }
   });
 });

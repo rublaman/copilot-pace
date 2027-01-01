@@ -16,6 +16,28 @@ describe('Local observed usage history', () => {
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'copilot-pace-history-')); });
   afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
 
+  it('treats a new profile as empty without creating storage until the first write', async () => {
+    const store = new HistoryStore(join(directory, 'new-profile'), clock);
+    assert.equal(await store.latestFile(identity), undefined);
+    assert.deepEqual(await store.read(identity, at, cycle), []);
+    await store.prune(at);
+    assert.deepEqual(await readdir(directory), []);
+    assert.deepEqual(await store.append(identity, point()), [point()]);
+  });
+  it('keeps the newest 12,000 observations even when older entries arrive last', () => {
+    const events = Array.from({ length: 12_002 }, (_, index) => point(at - index, 100));
+    const retained = retainObservations(events, at);
+    assert.equal(retained.length, 12_000);
+    assert.deepEqual(retained[0], point(at - 11_999));
+    assert.deepEqual(retained.at(-1), point(at));
+  });
+  it('recovers after rejecting an invalid observation without rewriting an earlier sample', async () => {
+    const store = new HistoryStore(directory, clock);
+    await store.append(identity, point());
+    await assert.rejects(store.append(identity, point(at + 1, -1)), /Invalid observation/);
+    assert.deepEqual(await store.append(identity, point(at + 2, 101)), [point(), point(at + 2, 101)]);
+  });
+
   it('restores observations after restart and stores no account labels or credentials', async () => {
     await new HistoryStore(directory, clock).append(identity, point());
     assert.deepEqual(await new HistoryStore(directory, clock).read(identity, clock.now().getTime(), cycle), [point()]);

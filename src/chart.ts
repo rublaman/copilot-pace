@@ -1,3 +1,4 @@
+export type ChartRange = 'cycle' | '7' | '14';
 export type ChartStyle = 'line' | 'columns';
 export type ChartMetric = 'cumulative' | 'daily';
 export type ChartTone = 'good' | 'over' | 'neutral';

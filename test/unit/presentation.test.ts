@@ -10,9 +10,10 @@ import { resolveChartStyle } from '../../src/chart';
 
 interface PanelElement {
   textContent: string; value: string; hidden?: boolean; disabled?: boolean;
+  contains(node: unknown): boolean; focus(): void; open?: boolean;
   clientWidth: number; clientHeight: number; offsetWidth: number;
   attributes: Map<string, string>; children: PanelElement[];
-  style: { top?: string; left?: string };
+  style: { top?: string; left?: string; transform?: string };
   setAttribute(key: string, value: string): void;
   addEventListener(event: string, listener: (event: { target: { value: string } }) => void): void;
   appendChild(child: PanelElement): void; replaceChildren(): void; click(): void; change(value: string): void;
@@ -21,16 +22,16 @@ interface PanelElement {
 
 function panelElement(): PanelElement {
   const attributes = new Map<string, string>();
-  const listeners = new Map<string, (event: { target: { value: string }; key?: string }) => void>();
+  const listeners = new Map<string, (event: { target: { value: string }; key?: string; preventDefault?(): void }) => void>();
   return {
-    textContent: '', value: '', attributes, children: [], style: {},
+    focus() { this.dispatch('focus'); }, contains: () => false, textContent: '', value: '', attributes, children: [], style: {},
     clientWidth: 400, clientHeight: 160, offsetWidth: 240,
     setAttribute: (key, value) => { attributes.set(key, value); },
     addEventListener: (event, listener) => { listeners.set(event, listener); },
     appendChild(child) { this.children.push(child); },
     replaceChildren() { this.children = []; },
     click: () => listeners.get('click')?.({ target: { value: '' } }),
-    dispatch: (event, key) => listeners.get(event)?.({ target: { value: '' }, key }),
+    dispatch: (event, key) => listeners.get(event)?.({ target: { value: '' }, key, preventDefault() {} }),
     change(value) {
       this.value = value;
       listeners.get('change')?.({ target: { value } });
@@ -38,7 +39,7 @@ function panelElement(): PanelElement {
   };
 }
 
-function panelElements(model: ViewModel, updates: Array<ViewModel | ((elements: Map<string, PanelElement>) => void)> = [], messages: unknown[] = []) {
+function panelElements(model: ViewModel, updates: Array<ViewModel | ((elements: Map<string, PanelElement>) => void)> = [], messages: unknown[] = [], timer?: { tick?: () => void; now: number }) {
   const elements = new Map<string, PanelElement>();
   const html = renderHtml(model, 'safe-nonce');
   for (const [, id] of html.matchAll(/id="([\w]+)"/g)) {
@@ -50,7 +51,15 @@ function panelElements(model: ViewModel, updates: Array<ViewModel | ((elements: 
   runInNewContext(script, {
     acquireVsCodeApi: () => ({ postMessage: (message: unknown) => messages.push(message) }),
     document: { getElementById: (id: string) => elements.get(id), createElementNS: () => panelElement(), createElement: () => panelElement() },
-    window: { addEventListener: (_event: string, listener: typeof update) => { update = listener; } },
+    Date: { now: () => timer?.now ?? model.now },
+    window: {
+      setInterval: (callback: () => void) => {
+        if (timer) timer.tick = callback;
+        return 1;
+      },
+      clearInterval: () => {},
+      addEventListener: (_event: string, listener: typeof update) => { update = listener; },
+    },
   });
   for (const next of updates) {
     if (typeof next === 'function') next(elements);
@@ -58,6 +67,128 @@ function panelElements(model: ViewModel, updates: Array<ViewModel | ((elements: 
   }
   return elements;
 }
+
+describe('History ranges and inspection', () => {
+  const day = 86_400_000;
+  const start = Date.UTC(2026, 9, 1);
+  const end = start + 31 * day;
+  const now = start + 15.5 * day;
+  const clock = { now: () => new Date(now) };
+  const snapshot = { kind: 'bounded' as const, used: 1860, total: 3100, usedPercent: 60, asOf: now, cycle: { start, end } };
+  const history = [0, 2, 8, 9, 11, 15.5].map(offset => ({ at: start + offset * day, used: offset * 120, total: 3100, start, end }));
+  const dailyUsage = Array.from({ length: 16 }, (_, index) => ({
+    day: start + index * day, used: index < 8 ? 50 : 100, partial: index === 15,
+  }));
+  const state = { phase: 'ready' as const, snapshot, dailyUsage };
+
+  for (const chartStyle of ['line', 'columns'] as const) {
+    for (const chartMetric of ['daily', 'cumulative'] as const) {
+      it(`clips ${chartMetric} ${chartStyle} to UTC dates and keeps the original budget`, () => {
+        for (const chartRange of ['7', '14'] as const) {
+          const model = createViewModel(state, clock, 'all', false, '', 0, 'en', { history, chartRange, chartStyle, chartMetric });
+          const first = 16 - Number(chartRange);
+          assert.equal(model.history[0]!.at, start + first * day);
+          assert.equal(model.history[0]!.connect, false);
+          assert.equal(model.historyEnd, 'Oct 16');
+          assert.equal(model.historyForecast.length, 0);
+          assert.equal(model.historyBudget[0]!.x, 32);
+          assert.equal(model.historyBudget.at(-1)!.x, 552);
+          if (chartMetric === 'daily') {
+            assert.equal(model.history.length, Number(chartRange));
+            assert.match(model.history[0]!.label, /Expected: 100/);
+            assert.match(model.history.at(-1)!.label, /Partial$/);
+          } else {
+            assert.equal(model.history[1]!.connect, false);
+            assert.ok(model.history[0]!.label.includes('Expected: ' + first * 100));
+            assert.match(model.history.at(-1)!.label, /Difference: \+310 · Used: 1,860 credits/);
+          }
+          const messages: unknown[] = [];
+          const panel = panelElements(model, [], messages);
+          assert.equal(panel.get('chartRange')!.value, chartRange);
+          panel.get('chartRange')!.change('cycle');
+          assert.equal(JSON.stringify(messages.at(-1)), JSON.stringify({ action: 'chartRange', value: 'cycle' }));
+        }
+      });
+    }
+  }
+
+  it('keeps today independent of sparse observations and clips at the cycle start', () => {
+    const model = createViewModel(state, clock, 'all', false, '', 0, 'en', { history: history.slice(0, 1), chartRange: '7' });
+    assert.equal(model.historyMessage, model.text.rangeEmpty);
+    assert.equal(model.history.length, 0);
+    const early = createViewModel(state, { now: () => new Date(start + day) }, 'all', false, '', 0, 'en', { history, chartRange: '14' });
+    assert.equal(early.historyStart, 'Oct 1');
+    assert.equal(early.todayX, 422);
+    assert.equal(early.history[0]!.x, 32);
+    assert.equal(early.weeklyComparison, early.text.weekShort);
+    assert.equal(panelElements(early).get('historyToday')!.attributes.get('d'), 'M422 16V166');
+  });
+
+  it('separates adjacent UTC columns while inspecting their real observation times', () => {
+    const midnight = start + 10 * day;
+    const history = [midnight - 1000, midnight + 1000].map(at => ({ at, used: 1000, total: 3100, start, end }));
+    const model = createViewModel(state, clock, 'all', false, '', 0, 'en', { history, chartStyle: 'columns' });
+    const [before, after] = model.historyColumns;
+    assert.ok(after!.x - before!.x > 14);
+    assert.match(before!.label, /11:59:59 PM UTC/);
+    assert.match(after!.label, /12:00:01 AM UTC/);
+    assert.doesNotMatch(after!.label, /Difference: [+-]0 ·/);
+  });
+
+  it('restores keyboard details on pointer exit unless dismissed', () => {
+    const model = createViewModel(state, clock, 'all', false, '', 0, 'en', { history });
+    const panel = panelElements(model);
+    const points = panel.get('historyPoints')!.children.filter(point => point.attributes.has('tabindex'));
+    const tooltip = panel.get('historyTooltip')!;
+    points[0]!.focus();
+    points[1]!.dispatch('pointerenter');
+    assert.equal(tooltip.textContent, model.history[1]!.label);
+    points[1]!.dispatch('pointerleave');
+    assert.equal(tooltip.hidden, false);
+    assert.equal(tooltip.textContent, model.history[0]!.label);
+    points[0]!.dispatch('keydown', 'Escape');
+    points[1]!.dispatch('pointerenter');
+    points[1]!.dispatch('pointerleave');
+    assert.equal(tooltip.hidden, true);
+  });
+
+  it('projects from the matching observation, scales excess and stops on stale or mismatched readings', () => {
+    const model = createViewModel(state, clock, 'all', false, '', 0, 'en', { history });
+    assert.equal(model.historyMaximum, '3,720 credits');
+    assert.deepEqual(model.historyForecast[0], { x: model.history.at(-1)!.x, y: model.history.at(-1)!.y });
+    assert.deepEqual(model.historyForecast.at(-1), { x: 552, y: 24 });
+    const panel = panelElements(model);
+    assert.equal(panel.get('forecastKey')!.hidden, false);
+    assert.equal(panel.get('historyPoints')!.children.at(-1)!.children[1]!.attributes.get('r'), '10');
+    const weekdays = createViewModel(state, clock, 'weekdays', false, '', 0, 'en', { history });
+    assert.equal(weekdays.historyForecast[1]!.y, weekdays.historyForecast[3]!.y);
+    const stale = createViewModel({ ...state, phase: 'error' }, clock, 'all', false, '', 0, 'en', { history });
+    assert.equal(panelElements(model, [stale]).get('historyForecast')!.attributes.get('d'), '');
+    for (const options of [{ chartStyle: 'columns' }, { chartMetric: 'daily' }, { history: history.slice(0, -1) }] as const) {
+      assert.deepEqual(createViewModel(state, clock, 'all', false, '', 0, 'en', { history, ...options }).historyForecast, []);
+    }
+  });
+
+  it('compares completed weeks independently of the range and refuses partial or missing eligible days', () => {
+    const model = createViewModel(state, clock, 'all', false, '', 0, 'en', { chartRange: '7' });
+    assert.match(model.weeklyComparison, /Oct 9 – Oct 15: 700 credits/);
+    assert.match(model.weeklyComparison, /Difference: \+350 credits · \+100%/);
+    const incomplete = dailyUsage.filter((_, i) => i !== 2).map((item, i) => ({ ...item, partial: i === 9 }));
+    const missing = createViewModel({ ...state, dailyUsage: incomplete }, clock, 'all', false, '', 0, 'en');
+    assert.equal(missing.weeklyComparison.match(/Missing or partial days: 1/g)?.length, 2);
+    assert.doesNotMatch(missing.weeklyComparison, /Difference/);
+    const weekdays = createViewModel({ ...state, dailyUsage: incomplete }, clock, 'weekdays', false, '', 0, 'es-ES');
+    assert.match(weekdays.weeklyComparison, /Diferencia: \+250 créditos · \+100%/);
+    const zero = dailyUsage.map((item, i) => ({ ...item, used: i < 8 ? 0 : item.used }));
+    const baseline = createViewModel({ ...state, dailyUsage: zero }, clock, 'all', false, '', 0, 'en');
+    assert.ok(baseline.weeklyComparison.includes(baseline.text.weekBaseline));
+    assert.doesNotMatch(baseline.weeklyComparison, /NaN|Infinity|%/);
+    const hidden = createViewModel(state, clock, 'all', false, '', 0, 'en', { privacy: true, history });
+    assert.equal(hidden.weeklyComparison, '');
+    assert.deepEqual(hidden.historyForecast, []);
+    assert.equal(panelElements(model, [hidden]).get('weekSummary')!.hidden, true);
+  });
+});
 
 describe('Forecast, history and appearance presentation', () => {
   const snapshot = normalizeQuota(boundedFixture(10000, 6000, demoClock.now()), demoClock.now());
@@ -144,8 +275,11 @@ describe('Forecast, history and appearance presentation', () => {
             assert.equal(tooltip.textContent, points[index]!.label);
             assert.match(tooltip.textContent, /UTC/);
             assert.ok(tooltip.textContent.includes(model.text.credits));
-            assert.ok(Number.parseFloat(tooltip.style.left!) >= 0);
-            assert.ok(Number.parseFloat(tooltip.style.left!) + tooltip.offsetWidth <= 400);
+            const position = Number.parseFloat(tooltip.style.left!) / 100;
+            assert.equal(tooltip.style.transform, `translateX(-${tooltip.style.left})`);
+            const left = (400 - tooltip.offsetWidth) * position;
+            assert.ok(left >= 0);
+            assert.ok(left + tooltip.offsetWidth <= 400);
             shape.dispatch('pointerleave');
             assert.equal(tooltip.hidden, true);
             shape.dispatch('focus');
@@ -202,7 +336,7 @@ describe('Forecast, history and appearance presentation', () => {
       const model = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, language);
       const elements = panelElements(model);
       assert.equal(elements.get('projectionHint')!.textContent, model.text.projectionHint);
-      assert.ok(renderHover(model).includes(`${model.text.usedHover}: **${model.used}**`));
+      assert.ok(renderHover(model).includes(`${model.text.usedHover}: <span style="color:var(--vscode-charts-red);">**${model.used}**</span>`));
     }
   });
   it('migrates removed area and unsupported chart settings to a line', () => {
@@ -254,7 +388,7 @@ describe('Forecast, history and appearance presentation', () => {
     assert.equal(elements.get('historyMessage')?.textContent, model.text.historyError);
     elements.get('statusStyle')?.change('bar');
     assert.equal(JSON.stringify(messages.at(-1)), JSON.stringify({ action: 'statusStyle', value: 'bar' }));
-    assert.equal(model.statusDescription, '60% · Ritmo excesivo');
+    assert.equal(model.statusDescription, '60% consumido · Ritmo excesivo');
   });
   it('defaults to a line and switches to last-per-day cumulative columns without changing the observations', () => {
     const start = Date.parse('2026-10-01T00:00Z');
@@ -436,6 +570,18 @@ describe('Presentation and demo scenarios', () => {
   it('keeps a compact hover while retaining the breakdown in the detail panel', () => {
     const model = createViewModel({ phase: 'ready', snapshot, updatedAt: demoClock.now().getTime() }, demoClock, 'weekdays', false, '', 0);
     const hover = renderHover(model);
+    assert.ok(hover.startsWith('**Copilot Pace** · '));
+    assert.doesNotMatch(hover, /data:image|[\u2002\u200b\u3000]/);
+    const groups = hover.split('\n\n---\n\n');
+    assert.equal(groups.length, 4);
+    assert.ok(groups[0]?.includes(model.text.remainingHover));
+    assert.ok(groups[1]?.includes(model.text.allowanceHover));
+    assert.ok(groups[1]?.includes(model.text.projectionLabel));
+    assert.ok(groups[2]?.includes(model.text.renewalHeading));
+    assert.ok(groups[2]?.includes(model.updated));
+    assert.ok(groups[3]?.includes('command:copilotPace.showDetails'));
+    assert.ok(!hover.includes(model.comparison));
+    assert.ok(!hover.includes(model.text.projectedLeft));
     assert.ok(hover.includes(`✓ **${model.summary}**</span> · 40% used`));
     assert.ok(!hover.includes('$(pass)'));
     assert.ok(hover.includes('Remaining: **6,000 credits**'));
@@ -458,8 +604,12 @@ describe('Presentation and demo scenarios', () => {
     const model = createViewModel({ phase: 'error', snapshot, updatedAt: demoClock.now().getTime(), failure }, demoClock, 'all', false, '', retryAt);
     const hover = renderHover(model);
     assert.ok(hover.includes('**Out of date**'));
+    assert.equal(hover.split('\n\n---\n\n').length, 3);
     assert.ok(hover.includes(failure.message));
     assert.ok(hover.includes(model.retry));
+    assert.ok(!hover.includes(model.delayReason));
+    assert.ok(hover.indexOf(model.retry) < hover.indexOf(model.text.remainingHover));
+    assert.ok(!hover.includes('command:copilotPace.refresh'));
     assert.ok(hover.includes(`Updated ${model.updated}`));
   });
   it('escapes untrusted Markdown and only inserts fixed action links', () => {
@@ -604,6 +754,8 @@ describe('Presentation and demo scenarios', () => {
     const retryAt = Date.parse('2001-01-01T00:01:00Z');
     const model = (time: number) => createViewModel({ phase: 'error' }, { now: () => new Date(time) }, 'all', false, '', retryAt);
     assert.equal(model(retryAt - 1000).retry, 'Next refresh allowed: Jan 1, 2001, 12:01 AM UTC');
+    const precise = createViewModel({ phase: 'error' }, { now: () => new Date(retryAt) }, 'all', false, '', retryAt + 30000);
+    assert.match(precise.retry, /12:01:30 AM UTC/);
     assert.equal(model(retryAt).retry, '');
     assert.equal(model(retryAt + 1000).retry, '');
   });
@@ -621,7 +773,11 @@ describe('Presentation and demo scenarios', () => {
         const snapshot = normalizeQuota(boundedFixture(10000, used, demoClock.now()), demoClock.now());
         const current = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, language);
         const hover = renderHover(current);
-        assert.ok(hover.includes(`<span style="color:var(--vscode-charts-${color});">`));
+        const span = `<span style="color:var(--vscode-charts-${color});">`;
+        assert.ok(hover.includes(`**${current.summary}**</span>`));
+        assert.ok(hover.includes(`${current.text.usedHover}: ${span}**${current.used}**</span>`));
+        const privateView = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, language, { privacy: true });
+        assert.ok(!renderHover(privateView).includes(current.text.usedHover));
         assert.equal(panelElements(previous, [current]).get('content')?.attributes.get('data-tone'), tone);
         const stale = createViewModel({ phase: 'error', snapshot, failure: new SafeError('network', 'Network unavailable') }, demoClock, 'all', false, '', 0, language);
         assert.ok(!renderHover(stale).includes('<span'));
@@ -632,12 +788,13 @@ describe('Presentation and demo scenarios', () => {
       assert.equal(panelElements(previous, [neutral]).get('content')?.attributes.get('data-tone'), 'neutral');
     }
   });
-  it('keeps HTML and command payloads escaped inside the colored status label', () => {
+  it('keeps HTML and command payloads escaped in the colored status and credit amount', () => {
     const model = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0);
     model.summary = '</span><img src=x onerror=alert(1)> [run](command:evil) $(warning)';
+    model.used = '</span>[run](command:evil)';
     const hover = renderHover(model);
-    assert.equal(hover.match(/<span /g)?.length, 1);
-    assert.equal(hover.match(/<\/span>/g)?.length, 1);
+    assert.equal(hover.match(/<span /g)?.length, 2);
+    assert.equal(hover.match(/<\/span>/g)?.length, 2);
     assert.ok(!/(?<!\\)<img/.test(hover));
     assert.ok(!hover.includes('[run](command:evil)'));
     assert.ok(hover.includes('\\<img'));
@@ -666,7 +823,7 @@ describe('Presentation and demo scenarios', () => {
     assert.ok(spanish.updated.endsWith(' UTC'));
     assert.equal(spanish.connectLabel, 'Cambiar cuenta de GitHub…');
     const hover = renderHover(spanish);
-    assert.ok(hover.includes('✓ **Con margen**'));
+    assert.ok(hover.includes('✓ **Con margen**</span>'));
     assert.ok(hover.includes('Disponible por día: **545,5 / día** · De lunes a viernes'));
     const everyDay = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, 'es-ES');
     assert.ok(renderHover(everyDay).includes('Disponible por día: **375 / día** · De lunes a domingo'));
@@ -763,4 +920,141 @@ describe('Presentation and demo scenarios', () => {
       service.dispose();
     });
   }
+});
+
+describe('Panel guidance and navigation', () => {
+  const start = Date.UTC(2026, 9, 1);
+  const end = Date.UTC(2026, 10, 1);
+  const day = 86400000;
+  const at = (time: number) => ({ now: () => new Date(time) });
+  const quota = (time: number, used: number, total = 3900) => ({
+    asOf: time, used, total, usedPercent: used / total * 100, kind: 'bounded' as const, cycle: { start, end },
+  });
+  it('changes the relative time and retry state without replacing chart points', () => {
+    const now = start + 10 * day;
+    const timer = { now, tick: undefined as (() => void) | undefined };
+    const history = [{ at: now, used: 100, total: 3900, start, end }];
+    const state = { phase: 'ready' as const, snapshot: quota(now, 100), updatedAt: now };
+    const model = createViewModel(state, at(now), 'all', false, '', now + 60000, 'en', { history });
+    const panel = panelElements(model, [], [], timer);
+    const dot = panel.get('historyPoints')!.children[0];
+    assert.equal(panel.get('refresh')?.disabled, true);
+    assert.ok(panel.get('retry')?.textContent.includes('60 s'));
+    assert.ok(!renderHover(model).includes('command:copilotPace.refresh'));
+    timer.now += 60000;
+    timer.tick!();
+    assert.equal(panel.get('refresh')?.disabled, false);
+    assert.equal(panel.get('relative')?.textContent, '1 minute ago');
+    assert.equal(panel.get('historyPoints')!.children[0], dot);
+  });
+  it('shows only sign-in guidance and language when disconnected', () => {
+    const model = createViewModel({ phase: 'disconnected' }, demoClock, 'all', false, '', 0);
+    const panel = panelElements(model);
+    for (const id of ['refresh', 'settings', 'preferences', 'overview', 'pace', 'progress', 'historySection']) {
+      assert.equal(panel.get(id)?.hidden, true, id);
+    }
+    assert.equal(panel.get('connect')?.hidden, false);
+    assert.equal(panel.get('welcomeLanguage')?.hidden, false);
+    assert.match(panel.get('sessionNote')!.textContent, /VS Code/);
+    const hover = renderHover(model);
+    assert.ok(!hover.includes('—'));
+    assert.ok(hover.includes(model.text.connectNote));
+    assert.equal(hover.split('\n\n---\n\n').length, 2);
+    assert.ok(!hover.includes('**Connect GitHub**'));
+    assert.ok(hover.includes('[Connect GitHub](command:copilotPace.connect)'));
+  });
+  it('clears chart details and routes only explicit metric, copy and privacy controls', () => {
+    const snapshot = normalizeQuota(boundedFixture(3900, 45, demoClock.now()), demoClock.now());
+    const state = { phase: 'ready' as const, snapshot, account: { id: 'id', label: 'hidden-name' } };
+    const model = createViewModel(state, demoClock, 'all', false, '', 0);
+    const hidden = createViewModel(state, demoClock, 'all', false, '', 0, 'en', { privacy: true });
+    const messages: unknown[] = [];
+    const panel = panelElements(model, [elements => {
+      elements.get('historyTooltip')!.textContent = '1755 credits';
+      elements.get('statusMetric')!.change('remaining');
+      elements.get('togglePrivacy')!.click();
+    }, hidden], messages);
+    assert.equal(panel.get('accountLabel')!.textContent, '');
+    assert.equal(panel.get('historyTooltip')!.textContent, '');
+    assert.equal(panel.get('historySection')!.hidden, true);
+    assert.equal(panel.get('historyFile')!.hidden, true);
+    assert.equal(panel.get('amounts')!.hidden, true);
+    assert.equal(panel.get('usage')!.hidden, false);
+    panel.get('copySummary')!.click();
+    assert.deepEqual(JSON.parse(JSON.stringify(messages.slice(-3))), [
+      { action: 'statusMetric', value: 'remaining' }, { action: 'togglePrivacy' }, { action: 'copySummary' },
+    ]);
+  });
+  it('previews the selected status format in both languages and marks examples without a budget', () => {
+    for (const language of ['en', 'es-ES'] as const) {
+      for (const statusStyle of ['text', 'compact', 'bar', 'dots'] as const) {
+        const snapshot = quota(demoClock.now().getTime(), 1000);
+        const model = createViewModel({ phase: 'ready', snapshot }, demoClock, 'all', false, '', 0, language, { statusStyle });
+        assert.equal(model.previews[statusStyle], model.statusText);
+        const panel = panelElements(model);
+        assert.equal(panel.get('row' + statusStyle)?.attributes.get('data-active'), 'true');
+        assert.equal(panel.get('example')?.hidden, true);
+      }
+      const missing = createViewModel({ phase: 'error' }, demoClock, 'all', false, '', 0, language);
+      assert.equal(panelElements(missing).get('example')?.hidden, false);
+    }
+  });
+  it('computes the reference before rounding and suppresses stale guidance', () => {
+    const now = start + (end - start) * .505;
+    const snapshot = quota(now, 1755);
+    const model = createViewModel({ phase: 'ready', snapshot }, at(now), 'all', false, '', 0);
+    assert.equal(model.comparison, '214.5 credits below the budget pace');
+    assert.equal(model.balance, '424.8 credits');
+    const stale = createViewModel({ phase: 'error', snapshot, updatedAt: now }, at(now), 'all', false, '', 0);
+    assert.equal(stale.adjustment, '');
+    assert.equal(stale.comparison, '');
+    assert.equal(stale.projection, '—');
+    assert.equal(stale.used, model.used);
+    assert.match(stale.updated, /UTC/);
+  });
+  it('handles extra, reduced, rounded-zero, exhausted and pending daily amounts', () => {
+    const now = start + 15 * day;
+    const guidance = (used: number, total: number, time = now) =>
+      createViewModel({ phase: 'ready', snapshot: quota(time, used, total) }, at(time), 'all', false, '', 0);
+    const extra = guidance(1683, 3916.6);
+    assert.equal(extra.dailyAverage, '112.2 / day');
+    assert.equal(extra.allowance, '139.6 / day');
+    assert.equal(extra.adjustment, '27.4 extra credits per eligible day');
+    assert.match(guidance(2000, 3100).adjustment, /fewer credits/);
+    assert.equal(guidance(1500.01, 3100).adjustment, extra.text.steady);
+    assert.equal(guidance(3100, 3100).adjustment, extra.text.budgetExhausted);
+    assert.equal(guidance(5, 3100, start + 1).adjustment, '');
+  });
+  for (const mode of ['weekdays', 'all'] as const) {
+    it('separates Friday and Saturday from the Sunday renewal in ' + mode, () => {
+      const friday = end - 1.25 * day;
+      const snapshot = quota(friday, 3000);
+      const model = (time: number) => createViewModel({ phase: 'ready', snapshot }, at(time), mode, false, '', 0);
+      assert.equal(panelElements(model(friday)).get('untilRenewal')?.textContent, '1 d 6 h');
+      assert.equal(model(friday).daysLeft, mode === 'all' ? '1.3 days left' : '0.3 weekdays left');
+      const saturday = model(end - day);
+      if (mode === 'weekdays') assert.equal(saturday.adjustment, saturday.text.noDays);
+      assert.equal(model(end).renewal, '—');
+      assert.equal(model(end).adjustment, '');
+    });
+  }
+  it('keeps one keyboard stop and selects the nearest visible time after a style change', () => {
+    const now = start + 5 * day;
+    const history = [1, 2, 2.5, 3, 4].map(n => ({ at: start + n * day, used: n * 100, total: 3900, start, end }));
+    const model = (chartStyle: 'columns' | 'line') => createViewModel({ phase: 'ready', snapshot: quota(now, 400) },
+      at(now), 'all', false, '', 0, 'en', { chartStyle, history });
+    const selected = (elements: Map<string, PanelElement>) =>
+      elements.get('historyPoints')!.children.filter(point => point.attributes.get('tabindex') === '0');
+    const columns = model('columns');
+    const updated = panelElements(model('line'), [elements => {
+      assert.equal(selected(elements).length, 1);
+      selected(elements)[0]!.dispatch('keydown', 'Home');
+      selected(elements)[0]!.dispatch('keydown', 'ArrowRight');
+      assert.match(selected(elements)[0]!.attributes.get('aria-label')!, /200 credits/);
+      elements.get('settings')!.click();
+    }, columns]);
+    assert.equal(selected(updated).length, 1);
+    assert.equal(selected(updated)[0]!.attributes.get('aria-label'), columns.historyColumns[1]!.label);
+    assert.equal(updated.get('preferences')?.open, true);
+  });
 });

@@ -3,11 +3,11 @@
   "displayName": "Copilot Pace",
   "description": "Track GitHub Copilot credits, daily allowance and projected usage in your VS Code status bar.",
   "icon": "images/copilot-pace-1024.png",
-  "version": "1.4.16",
+  "version": "1.4.17",
   "publisher": "rubenblancomanzano",
   "author": "Ruben Blanco Manzano",
   "private": true,
-  "preview": false,
+  "preview": true,
   "engines": {
     "vscode": "^1.120.0",
     "node": ">=24 <27"
@@ -53,6 +53,10 @@
       {
         "command": "copilotPace.connect",
         "title": "Copilot Pace: Connect GitHub"
+      },
+      {
+        "command": "copilotPace.togglePrivacyMode",
+        "title": "Copilot Pace: Toggle Privacy Mode"
       }
     ],
     "configuration": {
@@ -110,6 +114,39 @@
           "scope": "application",
           "description": "Usage refresh interval, in minutes."
         },
+        "copilotPace.statusMetric": {
+          "type": "string",
+          "enum": ["used", "remaining", "remainingCredits", "dailyAllowance", "projection"],
+          "default": "used",
+          "scope": "application",
+          "description": "Show usage or remaining percentage, remaining credits, daily allowance or projected usage. Credit amounts use text."
+        },
+        "copilotPace.privacyMode": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Hide account details and credit amounts. Local history files retain their contents."
+        },
+        "copilotPace.notifications.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Notify once per account and cycle when usage reaches a threshold."
+        },
+        "copilotPace.notifications.thresholds": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "uniqueItems": true,
+          "default": [80, 90, 100],
+          "scope": "application",
+          "description": "Usage percentages that trigger notifications."
+        },
+        "copilotPace.notifications.overPace": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "With notifications enabled, also warn when projected usage exceeds the cycle budget."
+        },
         "copilotPace.statusStyle": {
           "type": "string",
           "enum": [
@@ -119,8 +156,8 @@
             "dots"
           ],
           "enumDescriptions": [
-            "Used percentage and pace label",
-            "Copilot icon and used percentage",
+            "Selected metric and pace label",
+            "Copilot icon and selected percentage",
             "Segmented usage bar and percentage",
             "Usage dots and percentage"
           ],
@@ -176,8 +213,8 @@
     "build:production": "node scripts/build.mjs --production"
   },
   "overrides": {
-    "glob": "14.0.6",
-    "minimatch": "11.0.10",
+    "glob": "15.0.20",
+    "minimatch": "11.0.31",
     "@azure/identity": {
       "@azure/msal-node": "7.1.1"
     },

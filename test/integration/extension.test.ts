@@ -5,7 +5,7 @@ import { scenarioLabels, type MockScenario } from '../../src/mocks';
 
 let api: TestApi;
 const original = new Map<string, unknown>();
-const keys = ['dataSource', 'mockScenario', 'dayMode', 'pollIntervalMinutes', 'language', 'authProvider', 'statusStyle', 'chartStyle', 'chartMetric'];
+const keys = ['dataSource', 'mockScenario', 'dayMode', 'pollIntervalMinutes', 'language', 'authProvider', 'privacyMode', 'statusMetric', 'statusStyle', 'chartStyle', 'chartMetric'];
 async function waitFor(check: () => boolean) {
   const end = Date.now() + 5000;
   while (!check()) {
@@ -35,6 +35,8 @@ describe('Copilot Pace in the Extension Development Host', () => {
     const config = vscode.workspace.getConfiguration('copilotPace');
     for (const key of keys) original.set(key, config.inspect(key)?.globalValue);
     await config.update('language', 'en', vscode.ConfigurationTarget.Global);
+    await config.update('statusMetric', 'used', vscode.ConfigurationTarget.Global);
+    await config.update('privacyMode', false, vscode.ConfigurationTarget.Global);
     await config.update('statusStyle', 'text', vscode.ConfigurationTarget.Global);
     await config.update('chartStyle', 'line', vscode.ConfigurationTarget.Global);
     await config.update('chartMetric', 'cumulative', vscode.ConfigurationTarget.Global);
@@ -93,6 +95,23 @@ describe('Copilot Pace in the Extension Development Host', () => {
       await api.receiveMessage({ action: 'chartStyle', value: 'line' });
     }
   });
+  it('accepts only supported panel ranges without refreshing the quota', async () => {
+    const snapshot = api.getState().snapshot;
+    assert.equal(api.getModel().chartRange, 'cycle');
+    try {
+      for (const value of ['7', '14']) {
+        await api.receiveMessage({ action: 'chartRange', value });
+        assert.equal(api.getModel().chartRange, value);
+      }
+      for (const value of [7, '30', ['7'], null]) {
+        await api.receiveMessage({ action: 'chartRange', value });
+        assert.equal(api.getModel().chartRange, '14');
+      }
+      assert.equal(api.getState().snapshot, snapshot);
+    } finally {
+      await api.receiveMessage({ action: 'chartRange', value: 'cycle' });
+    }
+  });
   it('switches daily and cumulative charts without choosing a data source or changing quota', async () => {
     const snapshot = api.getState().snapshot;
     try {
@@ -133,7 +152,7 @@ describe('Copilot Pace in the Extension Development Host', () => {
   });
   it('registers public commands', async () => {
     const commands = await vscode.commands.getCommands(true);
-    for (const command of ['showDetails', 'refresh', 'connect', 'demo', 'useGitHub']) assert.ok(commands.includes(`copilotPace.${command}`));
+    for (const command of ['showDetails', 'refresh', 'connect', 'togglePrivacyMode', 'demo', 'useGitHub']) assert.ok(commands.includes(`copilotPace.${command}`));
   });
   it('renders a compact native hover with a restricted command allowlist', () => {
     const tooltip = api.getTooltip();
@@ -148,7 +167,11 @@ describe('Copilot Pace in the Extension Development Host', () => {
     assert.ok(tooltip.value.includes(`Daily allowance: **${model.allowance}** · Mon–Sun`));
     assert.ok(!tooltip.value.includes('Every day'));
     assert.equal(tooltip.value.match(/Daily allowance/g)?.length, 1);
-    assert.ok(tooltip.value.includes('Projected at renewal:'));
+    const snapshot = api.getState().snapshot;
+    assert.ok(snapshot?.cycle);
+    const firstDay = snapshot.asOf - snapshot.cycle.start < 86_400_000;
+    assert.equal(tooltip.value.includes('Projected at renewal:'), !firstDay);
+    assert.equal(tooltip.value.includes('Calculating pace'), firstDay);
     assert.ok(tooltip.value.includes(`Updated ${model.updated}`));
     assert.ok(!tooltip.value.includes('**Daily pace**'));
     assert.ok(!tooltip.value.includes('Cycle baseline:'));
@@ -171,8 +194,31 @@ describe('Copilot Pace in the Extension Development Host', () => {
     await waitFor(() => api.isPanelReady());
     assert.ok(panel.webview.html.includes('Simulated data'));
     assert.ok(panel.webview.html.includes('Daily pace'));
+    assert.ok(panel.webview.html.includes('"usageValue":null'));
+    assert.notEqual(api.getRenderedModel().usageValue, null);
     await vscode.commands.executeCommand('copilotPace.showDetails');
     assert.equal(api.getPanel(), panel);
+  });
+  it('changes the metric and privacy on the open panel without replacing it', async () => {
+    await vscode.commands.executeCommand('copilotPace.showDetails');
+    const panel = api.getPanel();
+    try {
+      await api.receiveMessage({ action: 'statusMetric', value: 'remaining' });
+      await api.receiveMessage({ action: 'statusMetric', value: 'invalid' });
+      assert.match(api.getStatus().text, /60% left/);
+      await api.receiveMessage({ action: 'statusMetric', value: 'remainingCredits' });
+      assert.match(api.getStatus().text, /6,000 credits/);
+      await vscode.commands.executeCommand('copilotPace.togglePrivacyMode');
+      assert.equal(api.getPanel(), panel);
+      assert.equal(api.getRenderedModel().privacy, true);
+      assert.match(api.getStatus().text, /60% left/);
+      assert.doesNotMatch(api.getTooltip()!.value, /6,000|4,000/);
+      await api.receiveMessage({ action: 'togglePrivacy' });
+      assert.match(api.getStatus().text, /6,000 credits/);
+    } finally {
+      await api.receiveMessage({ action: 'statusMetric', value: 'used' });
+      if (api.getModel().privacy) await vscode.commands.executeCommand('copilotPace.togglePrivacyMode');
+    }
   });
   it('updates the calculation when switching to weekdays', async () => {
     const old = api.getModel();
@@ -266,6 +312,22 @@ describe('Copilot Pace in the Extension Development Host', () => {
       if (name !== 'exhausted') assert.ok(!api.getTooltip()?.value.includes('<span'), name);
     }
   });
+  it('keeps the retry deadline through palette actions and reopening the panel', async () => {
+    await scenario('429');
+    const before = api.getModel();
+    assert.ok(before.retry);
+    assert.ok(!api.getTooltip()?.value.includes('command:copilotPace.refresh'));
+    await vscode.commands.executeCommand('copilotPace.refresh');
+    api.getPanel()?.dispose();
+    await waitFor(() => !api.getPanel());
+    await vscode.commands.executeCommand('copilotPace.showDetails');
+    await waitFor(() => api.isPanelReady());
+    assert.equal(api.getRenderedModel().retryAt, before.retryAt);
+    assert.ok(api.getPanel()?.webview.html.includes(before.retry));
+    await scenario('10000-comfortable');
+    assert.equal(api.getRenderedModel().retry, '');
+    assert.ok(api.getTooltip()?.value.includes('command:copilotPace.refresh'));
+  });
   it('recovers from an error without retaining previous data or cooldown', async () => {
     await scenario('10000-comfortable');
     assertCurrentPace(40);
@@ -274,14 +336,17 @@ describe('Copilot Pace in the Extension Development Host', () => {
     await api.receiveMessage({ action: 'connect' });
     assert.equal(api.getState().phase, 'ready');
   });
-  it('creates a new panel after closing the old one', async () => {
+  it('resets the history range when reopening a closed panel', async () => {
     const panel = api.getPanel();
     assert.ok(panel);
+    await api.receiveMessage({ action: 'chartRange', value: '7' });
+    assert.equal(api.getRenderedModel().chartRange, '7');
     panel.dispose();
     await waitFor(() => api.getPanel() === undefined);
     await vscode.commands.executeCommand('copilotPace.showDetails');
     assert.notEqual(api.getPanel(), panel);
     await waitFor(() => api.isPanelReady());
+    assert.equal(api.getRenderedModel().chartRange, 'cycle');
   });
   it('clears demo data when returning to GitHub and never falls back to mocks', async () => {
     await vscode.commands.executeCommand('copilotPace.useGitHub');
@@ -303,7 +368,7 @@ describe('Copilot Pace in the Extension Development Host', () => {
       await config.update('dataSource', 'github', vscode.ConfigurationTarget.Global);
       await waitFor(() => !api.getModel().demo && api.getState().failure?.code === 'configuration');
       assert.equal(api.getState().snapshot, undefined);
-    assert.ok(api.getModel().message.includes('https://<instance>.ghe.com'));
+      assert.ok(api.getModel().message.includes('https://<instance>.ghe.com'));
       await config.update('language', 'es-ES', vscode.ConfigurationTarget.Global);
       await waitFor(() => api.getModel().language === 'es-ES');
       assert.ok(api.getModel().message.includes('GitHub Enterprise'));

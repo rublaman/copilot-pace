@@ -1,3 +1,10 @@
+export type StatusMetric = 'used' | 'remaining' | 'remainingCredits' | 'dailyAllowance' | 'projection';
+
+export function resolveStatusMetric(value: unknown): StatusMetric {
+  return value === 'remaining' || value === 'remainingCredits' || value === 'dailyAllowance' || value === 'projection'
+    ? value : 'used';
+}
+
 export type StatusStyle = 'text' | 'compact' | 'bar' | 'dots';
 
 export function resolveStatusStyle(value: unknown): StatusStyle {
