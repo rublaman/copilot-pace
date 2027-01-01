@@ -1,13 +1,13 @@
 {
   "npm": "11.20.0",
-  "publisher": "rubenblancomanzano",
-  "preview": true,
+  "sha": "2a3ef5175cb5da1d3cd5d7419e4d015842732968",
   "file": "copilot-pace-1.4.17.vsix",
-  "dirty": false,
-  "sha256": "d6c98f7081c1fc3c451e5154ab850995255bf383d3c9ee8e54d0f9c19e2817f8",
-  "version": "1.4.17",
+  "sha256": "47a4924a73333247fa0a872d3386fcb35eb52ba06ea899a49fc5772294c1696e",
+  "publisher": "rubenblancomanzano",
   "name": "copilot-pace",
-  "runUrl": null,
-  "node": "v26.13.1",
-  "sha": "8dd8713b4155f805bb5a671681451630da5a93d0"
+  "preview": true,
+  "runUrl": "https://github.com/rublaman/copilot-pace/actions/runs/53127846400",
+  "dirty": false,
+  "version": "1.4.17",
+  "node": "v24.23.0"
 }
